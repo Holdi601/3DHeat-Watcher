@@ -31,9 +31,9 @@ def _match():
         "durationSeconds": 1518.2, "gameBuild": "6895",
         "teams": {"Amber": "The Hidden King (team 2)", "Sapphire": "The Archmother (team 3)"},
         "players": [
-            {"slot": 0, "name": "Ann", "steamId": "76561190000000001", "heroName": "Haze", "team": "Amber", "kills": 2,
+            {"slot": 0, "name": "Ann", "steamId": "player-one", "heroName": "Haze", "team": "Amber", "kills": 2,
              "deaths": 5, "assists": 3, "souls": 30123, "lastHits": 150, "denies": 9, "heroDamage": 21000},
-            {"slot": 6, "name": "Bob", "steamId": "76561190000000002", "heroName": "Seven", "team": "Sapphire", "kills": 9},
+            {"slot": 6, "name": "Bob", "steamId": "player-two", "heroName": "Seven", "team": "Sapphire", "kills": 9},
         ],
         "selfCheck": {"crossCheck": {"deaths": {"stream": 12, "scoreboard": 12}}},
     }
@@ -42,7 +42,7 @@ def _match():
 def test_the_signed_in_players_line_becomes_the_statistics():
     stats, meta = {}, {}
     session = SimpleNamespace(meta=meta, stat=lambda k, v: stats.__setitem__(k, v))
-    record_deadlock_match(session, _match(), {"76561190000000001"})
+    record_deadlock_match(session, _match(), {"player-one"})
     assert stats["kills"] == 2 and stats["deaths"] == 5 and stats["souls"] == 30123 and stats["hero_damage"] == 21000
     assert stats["hero"] == "Haze" and stats["team"] == "Amber" and stats["won"] == 0 and stats["duration"] == 1518.2
     assert meta["player"] == "Ann" and meta["match"]["winner"] == "Sapphire" and meta["match"]["map"] == "dl_midtown"
@@ -67,7 +67,7 @@ def test_adapter_converts_in_a_process_of_its_own(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("heat3d_watch.adapters.replays.subprocess.run", run)
-    monkeypatch.setattr("heat3d_watch.adapters.replays.signed_in_steam_ids", lambda: {"76561190000000002"})
+    monkeypatch.setattr("heat3d_watch.adapters.replays.signed_in_steam_ids", lambda: {"player-two"})
     monkeypatch.setattr(replays.DEADLOCK, "command_line", lambda: ["heat3d-deadlock"])
     ctx = Context(Settings(data=str(tmp_path / "data")), tmp_path / "data")
     _adapter().convert(demo, ctx)
