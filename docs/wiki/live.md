@@ -1,6 +1,6 @@
 # Live view
 
-While a game runs, the watcher hands every row it records to 3DHeat at once, so 3DHeat's **Live**
+While a game runs, the watcher hands every row it records to 3DHeat at once, so 3DHeat's **Watch a game live**
 button shows the match as it happens: positions, trails, events and the heat building up, on the
 game's level. Afterwards the same session is an ordinary recording (`heat.parquet`).
 
@@ -41,4 +41,4 @@ python tools/live_replay.py session <session folder>          a session the watc
 
 `--speed 4` plays four times faster, `--start 600` skips ten minutes, `--loop` starts over. With
 `--watch` the watcher's own adapter reads the replayed source and serves 3DHeat on 127.0.0.1:41980 (stop
-a running watcher first, or give `--live-port`). Then press **Live** in 3DHeat.
+a running watcher first, or give `--live-port`). Then press **Watch a game live** in 3DHeat.
