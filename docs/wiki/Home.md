@@ -111,6 +111,7 @@ from the release (`python -m heat3d_watch update` does the same).
 | [Sources and rules](sources-and-rules) | the six kinds of source, the multiplayer rules, which games are left out and why |
 | [NVIDIA Highlights](nvidia-highlights) | what NVIDIA Highlights can and cannot deliver, and how a highlight gets a position |
 | [Server recorder mods](server-mods) | the Arma 3 and Arma Reforger server mods that record whole missions for the viewer |
+| [Gunner, HEAT, PC! recorder](ghpc-recorder) | the MelonLoader mod that writes each mission into one file the viewer opens |
 | [Reading memory](memory-reading) | single-player memory profiles: the format, the checks, how to write and verify one |
 | [Updates](updates) | how the watcher looks for new releases and updates itself |
 | [Development](development) | writing an adapter: the API, tests, an honest `verified`, regenerating the game pages |

@@ -1,7 +1,7 @@
 ---
 title: "Squad (replays)"
 parent: Games
-nav_order: 41
+nav_order: 42
 ---
 
 # Squad (replays)

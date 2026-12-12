@@ -233,6 +233,10 @@ class Watcher:
         """
         log.info("watching; data in %s", self.settings.data_dir)
         self.recover()
+        if self.settings.live and not once:
+            from .live import hub
+
+            hub.start(self.settings.live_port)
         try:
             while True:
                 self.step()
@@ -268,3 +272,6 @@ class Watcher:
         for runner in self.active.values():
             runner.stop()
         self.active.clear()
+        from .live import hub
+
+        hub.stop()

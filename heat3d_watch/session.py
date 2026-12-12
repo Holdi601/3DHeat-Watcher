@@ -46,6 +46,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .live import hub as _live
+
 #: Columns every table has, in this order.
 BASE_COLUMNS = ("time", "ms", "event", "x", "y", "z", "player", "team", "session")
 
@@ -122,6 +124,7 @@ class Session:
             s.started = when
         s._file = (folder / "events.jsonl").open("a", encoding="utf-8", buffering=1)
         s.write_meta()
+        _live.opened(s)
         return s
 
     @property
@@ -181,6 +184,8 @@ class Session:
             self.counts[event] = self.counts.get(event, 0) + 1
             if has_position:
                 self.positions += 1
+            # To a viewer watching live (`live.py`), in the order of events.jsonl.
+            _live.row(self, line)
         self._flush()
 
     def position(self, x: float, y: float, z: float, **kw: Any) -> None:
@@ -235,6 +240,8 @@ class Session:
             c = self.raw_counts.setdefault(head["type"], [0, 0])
             c[0] += 1
             c[1] += int(bool(used))
+        if head["type"] == "map_img" and body:
+            _live.picture(self, body)
         self._flush()
 
     def stat(self, key: str, value: float | str, how: str = "set") -> None:
@@ -298,6 +305,7 @@ class Session:
         if self.raw_counts:
             doc["selfCheck"] = {**(doc.get("selfCheck") or {}), "completeness": completeness(self.raw_counts)}
         (self.folder / "meta.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+        _live.meta_changed(self)
 
     def close(self) -> Path | None:
         """End the session: the table, the summary. Returns the table, or None when nothing was said."""
@@ -311,6 +319,7 @@ class Session:
                 self._raw = None
         self.ended = time.time()
         self.write_meta()
+        _live.closed(self)
         if not self.counts and not self.raw_counts:
             return None
         try:
@@ -472,6 +481,35 @@ def geo_hint(geo: dict[str, Any] | None) -> dict[str, Any] | None:
     return hint
 
 
+def table_hints(axes: Axes, game: str, geo: dict[str, Any] | None = None, extra: list[str] | None = None) -> dict[str, Any]:
+    """
+    The viewer's reading instructions for a session's rows, as heat.parquet's footer carries them
+    (`write_table`) and the live stream hands them out before the table exists (`live.py`; there
+    `extra` is left out: the viewer takes every column it is sent).
+    """
+    hints: dict[str, Any] = {
+        "version": 1,
+        "kind": "heat3d-watch",
+        "game": game,
+        "axes": {"up": axes.up, "flipX": axes.flip_x, "flipY": axes.flip_y, "flipZ": axes.flip_z, "scale": axes.scale},
+        "columns": {
+            "x": "x",
+            "y": "y",
+            "z": "z",
+            "time": "time",
+            "timeUnit": "seconds",
+            "personId": "player",
+            "teamId": "team",
+            "sessionId": "session",
+            "extra": ["event", *(extra or [])],
+        },
+    }
+    place = geo_hint(geo)
+    if place:
+        hints["geo"] = place
+    return hints
+
+
 def write_table(folder: Path, axes: Axes, game: str, geo: dict[str, Any] | None = None) -> Path | None:
     """`events.jsonl` as `heat.parquet`, with the viewer's reading instructions in the footer."""
     import pyarrow as pa
@@ -499,26 +537,7 @@ def write_table(folder: Path, axes: Axes, game: str, geo: dict[str, Any] | None 
             text = ["" if v is None else (v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for v in values]
             columns[name] = pa.array(text, type=pa.string()).dictionary_encode()
     table = pa.table(columns)
-    hints = {
-        "version": 1,
-        "kind": "heat3d-watch",
-        "game": game,
-        "axes": {"up": axes.up, "flipX": axes.flip_x, "flipY": axes.flip_y, "flipZ": axes.flip_z, "scale": axes.scale},
-        "columns": {
-            "x": "x",
-            "y": "y",
-            "z": "z",
-            "time": "time",
-            "timeUnit": "seconds",
-            "personId": "player",
-            "teamId": "team",
-            "sessionId": "session",
-            "extra": ["event", *[c for c in extra]],
-        },
-    }
-    place = geo_hint(geo)
-    if place:
-        hints["geo"] = place
+    hints = table_hints(axes, game, geo, extra)
     meta = dict(table.schema.metadata or {})
     meta[b"heat3d"] = json.dumps(hints).encode("utf-8")
     table = table.replace_schema_metadata(meta)

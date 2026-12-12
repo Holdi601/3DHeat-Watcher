@@ -1,7 +1,7 @@
 ---
 title: "Elite Dangerous (log files)"
 parent: Games
-nav_order: 18
+nav_order: 19
 ---
 
 # Elite Dangerous (log files)

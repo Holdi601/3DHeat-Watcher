@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0
+
+- Live view: every row a session records goes at once to 3DHeat's Live view, over a small web server on
+  127.0.0.1:41980 (Server-Sent Events: the open sessions, their rows so far, then the new ones; the map
+  picture where the game gives one). Only pages of this machine may read it. Settings `live`, `live_port`.
+  See docs/live.md.
+- Tacview real-time telemetry (`tacview-realtime`): every object DCS's Tacview exporter streams on port
+  42674, five positions a second each, with takeoffs, landings, deaths and messages; every line kept raw.
+- `tools/live_replay.py`: plays a Tacview recording as a real-time exporter, a table of positions as War
+  Thunder's web map, or a recorded session, through the live path - for testing without a game.
+
 ## 1.4.0
 
 - `plugin.json`: the manifest 3DHeat's Games page reads to know what this tool does, which games it is

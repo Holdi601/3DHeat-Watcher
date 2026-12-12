@@ -1,7 +1,7 @@
 ---
 title: "Minecraft (log files)"
 parent: Games
-nav_order: 34
+nav_order: 35
 ---
 
 # Minecraft (log files)

@@ -1,7 +1,7 @@
 ---
 title: "Euro Truck Simulator 2 (live data)"
 parent: Games
-nav_order: 19
+nav_order: 20
 ---
 
 # Euro Truck Simulator 2 (live data)

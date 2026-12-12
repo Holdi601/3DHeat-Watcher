@@ -608,26 +608,29 @@ GLOBALS_READ = ("ReferenceLongitude", "ReferenceLatitude", "DataSource", "DataRe
                 "RecordingTime")
 
 
-def read_acmi(
-    lines: Iterable[str], *, sample_seconds: float = 1.0, used: bytearray | None = None
-) -> tuple[dict[str, str], list[AcmiRow]]:
+class AcmiReader:
     """
-    The globals and the rows of a recording: spawns, positions (thinned per object), removals, events.
-    With `used`, one byte per non-empty line is appended: 1 when the line went into a row or the session's
-    time, place or meta.json, 0 when only the raw sidecar will hold it.
+    An ACMI text stream read a logical line at a time, as `read_acmi` reads a whole recording:
+    `feed` each line, take the rows made so far from `rows`, `finish` at the end. The Tacview
+    real-time adapter (`tacview.py`) reads a live stream with it.
     """
-    glob: dict[str, str] = {}
-    objects: dict[str, AcmiObject] = {}
-    rows: list[AcmiRow] = []
-    now = 0.0
-    ref_lon = ref_lat = 0.0
 
-    def where(o: AcmiObject) -> tuple[float | None, float | None, float | None]:
+    def __init__(self, *, sample_seconds: float = 1.0) -> None:
+        self.sample_seconds = sample_seconds
+        self.glob: dict[str, str] = {}
+        self.objects: dict[str, AcmiObject] = {}
+        self.rows: list[AcmiRow] = []
+        self.now = 0.0
+        self.ref_lon = 0.0
+        self.ref_lat = 0.0
+
+    def where(self, o: AcmiObject) -> tuple[float | None, float | None, float | None]:
         lon, lat, alt = o.t[0], o.t[1], o.t[2]
         if lon is None or lat is None:
             return None, None, alt
-        return ref_lat + lat, ref_lon + lon, alt
+        return self.ref_lat + lat, self.ref_lon + lon, alt
 
+    @staticmethod
     def describe(o: AcmiObject) -> dict[str, Any]:
         p = o.props
         d: dict[str, Any] = {"player": o.who, "object": o.id, "name": p.get("Name") or None,
@@ -643,44 +646,36 @@ def read_acmi(
             d["color"] = p["Color"]
         return d
 
-    def row(event: str, o: AcmiObject, **extra: Any) -> None:
-        lat, lon, alt = where(o)
-        attrs = describe(o)
+    def row(self, event: str, o: AcmiObject, **extra: Any) -> None:
+        lat, lon, alt = self.where(o)
+        attrs = self.describe(o)
         for k, v in zip(("roll", "pitch", "yaw", "u", "v", "heading"), o.t[3:]):
             if v is not None:
                 attrs[k] = v
         attrs.update(extra)
-        rows.append(AcmiRow(event, now, lat, lon, alt, attrs))
+        self.rows.append(AcmiRow(event, self.now, lat, lon, alt, attrs))
 
-    made = 0
-    for line in lines:
-        if used is not None:
-            if len(rows) > made and used:
-                used[-1] = 1
-            made = len(rows)
-        if not line:
-            continue
-        if used is not None:
-            used.append(0)
-        if line.startswith("//"):
-            continue
+    def feed(self, line: str) -> bool:
+        """One logical line. True when it went into a row or the session's time, place or meta.json."""
+        if not line or line.startswith("//"):
+            return False
+        made = len(self.rows)
         if line[0] == "#":
             try:
-                now = float(line[1:].strip())
+                self.now = float(line[1:].strip())
             except ValueError:
-                continue
-            if used is not None:
-                used[-1] = 1
-            continue
+                return False
+            return True
         if line[0] == "-":
-            o = objects.pop(line[1:].strip().lower(), None)
+            o = self.objects.pop(line[1:].strip().lower(), None)
             if o is not None and o.seen and not o.skip:
-                row("death" if o.destroyed else "left", o)
-            continue
+                self.row("death" if o.destroyed else "left", o)
+            return len(self.rows) > made
         if line.startswith(("FileType=", "FileVersion=")):
             k, _, v = line.partition("=")
-            glob[k] = v.strip()
-            continue
+            self.glob[k] = v.strip()
+            return False
+        used = False
         parts = split_fields(line)
         oid = parts[0].strip().lower()
         props: dict[str, str] = {}
@@ -695,27 +690,27 @@ def read_acmi(
                     kind, ids = bits[0], [b.strip().lower() for b in bits[1:-1]]
                     text = bits[-1] if len(bits) > 1 else ""
                     for i in ids:
-                        o = objects.get(i)
+                        o = self.objects.get(i)
                         if o is None:
                             continue
                         if kind == "Destroyed":
                             o.destroyed = True
                         elif kind in ("TakenOff", "Landed") and not o.skip:
-                            row("takeoff" if kind == "TakenOff" else "landing", o, text=text or None)
+                            self.row("takeoff" if kind == "TakenOff" else "landing", o, text=text or None)
                     if kind in ("Message", "Bookmark") and text:
-                        rows.append(AcmiRow(kind.lower(), now, None, None, None, {"text": text}))
+                        self.rows.append(AcmiRow(kind.lower(), self.now, None, None, None, {"text": text}))
                 else:
-                    glob[k] = v
-                    if used is not None and k in GLOBALS_READ:
-                        used[-1] = 1
+                    self.glob[k] = v
+                    if k in GLOBALS_READ:
+                        used = True
                     if k == "ReferenceLongitude":
-                        ref_lon = _float(v, 0.0)
+                        self.ref_lon = _float(v, 0.0)
                     elif k == "ReferenceLatitude":
-                        ref_lat = _float(v, 0.0)
-            continue
-        o = objects.get(oid)
+                        self.ref_lat = _float(v, 0.0)
+            return used or len(self.rows) > made
+        o = self.objects.get(oid)
         if o is None:
-            o = objects[oid] = AcmiObject(oid)
+            o = self.objects[oid] = AcmiObject(oid)
         moved = False
         for k, v in props.items():
             if k == "T":
@@ -730,21 +725,42 @@ def read_acmi(
             else:
                 o.props[k] = v
         if not moved or o.skip or o.t[0] is None or o.t[1] is None:
-            continue
+            return False
         if not o.seen:
             o.seen = True
-            o.last_row = now
-            row("spawn", o)
+            o.last_row = self.now
+            self.row("spawn", o)
+            return True
+        if self.now - o.last_row >= self.sample_seconds:
+            o.last_row = self.now
+            self.row("position", o)
+            return True
+        return False
+
+    def finish(self) -> None:
+        """The end of the recording: every object still there gets its last row."""
+        for o in self.objects.values():
+            if o.seen and not o.skip:
+                self.row("death" if o.destroyed else "end", o)
+
+
+def read_acmi(
+    lines: Iterable[str], *, sample_seconds: float = 1.0, used: bytearray | None = None
+) -> tuple[dict[str, str], list[AcmiRow]]:
+    """
+    The globals and the rows of a recording: spawns, positions (thinned per object), removals, events.
+    With `used`, one byte per non-empty line is appended: 1 when the line went into a row or the session's
+    time, place or meta.json, 0 when only the raw sidecar will hold it.
+    """
+    r = AcmiReader(sample_seconds=sample_seconds)
+    for line in lines:
+        if not line:
             continue
-        if now - o.last_row >= sample_seconds:
-            o.last_row = now
-            row("position", o)
-    if used is not None and len(rows) > made and used:
-        used[-1] = 1
-    for o in objects.values():
-        if o.seen and not o.skip:
-            row("death" if o.destroyed else "end", o)
-    return glob, rows
+        got = r.feed(line)
+        if used is not None:
+            used.append(1 if got else 0)
+    r.finish()
+    return r.glob, r.rows
 
 
 def _float(v: str, default: Any) -> Any:

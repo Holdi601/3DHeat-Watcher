@@ -46,7 +46,7 @@ python -m heat3d_watch run [--once] [-v]
 
 Watches until stopped (Ctrl+C): every `scan_seconds` it reads the process list and runs an adapter for
 each game it finds, plus the always-on adapters. Before the first look it finishes the sessions an
-earlier run left open. While no game runs, it may update itself (with `auto_update` on). The details
+earlier run left open. While no game runs, it looks for a newer release and announces it; it installs it only when automatic updates were chosen (`--auto-update`, the window's *Update automatically*, or `HEAT3D_AUTO_UPDATE=1`). `stop` asks a running watcher to end cleanly, `open` opens the sessions folder. The details
 are in [Installing and running](installing-and-running#running).
 
 | Option | Effect |
@@ -272,6 +272,29 @@ Steam library; `--source2viewer` the path of Source2Viewer's CLI, which that too
 vertex clustering cell for buildings in game units (default 8, 0 keeps every triangle). When the tool is
 not installed it prints `dota-map: the Dota 2 map converter is not installed: ...` with where to get it
 and exits with code 2. Details: [Dota 2 map](dota-map).
+
+## ghpc
+
+```bash
+python -m heat3d_watch ghpc [status|install|update|remove] [--game-dir FOLDER] [--yes] [--build] [--json]
+```
+
+Looks after the [Gunner, HEAT, PC! recorder](ghpc-recorder), the MelonLoader mod that writes each
+mission into one `.3dheat` file.
+
+- `status` (the default) says where the game is, whether MelonLoader is installed, and whether the
+  recorder is installed and current. With `--json` it says the same as JSON.
+- `install` (or `update`) says what it will copy into the game's `Mods` folder and asks first. It does it
+  without asking with `--yes`, or when automatic updates are on.
+- `remove` takes the mod out again.
+
+The game is looked for in every Steam library. Use `--game-dir` (the folder with `Bin\GHPC.exe`) or
+`HEAT3D_GHPC_DIR` when it is somewhere else.
+
+Nothing is changed while the game runs. Nothing is installed without MelonLoader: the command then says
+where to get it (<https://github.com/LavaGang/MelonLoader/releases>). A DLL that is replaced or removed
+is kept in `<game>\Bin\UserData\Heat3DRecorder\backup\`. `--build` builds the mod from `mods/ghpc`
+first, which needs the .NET SDK; a release of the watcher already carries it.
 
 ## update
 

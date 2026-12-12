@@ -1,7 +1,7 @@
 ---
 title: "World of Tanks (replays)"
 parent: Games
-nav_order: 48
+nav_order: 49
 ---
 
 # World of Tanks (replays)

@@ -56,6 +56,11 @@ class Settings:
     #: you, by adapter id: {"warthunder-webmap": "Name", "rocketleague-stats": "Name"}.
     #: Rows of that name become the player's own ("me"); empty: as the adapter says.
     player_names: dict[str, str] = field(default_factory=dict)
+    #: Hand what is recorded to 3DHeat while it is recorded (its Live view): a small server on
+    #: 127.0.0.1 only, see docs/live.md. Off: nothing listens.
+    live: bool = True
+    #: The port of that server (127.0.0.1 only).
+    live_port: int = 41980
 
     @property
     def data_dir(self) -> Path:

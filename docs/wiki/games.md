@@ -1,6 +1,6 @@
 # Games
 
-The watcher knows 49 sources in 44 games and platforms. Each has a page of its own, generated from its adapter: what it records, where from, how to switch it on, how it works, its axes, what was verified.
+The watcher knows 51 sources in 45 games and platforms. Each has a page of its own, generated from its adapter: what it records, where from, how to switch it on, how it works, its axes, what was verified.
 
 Kinds: `telemetry`, `gsi`, `log`, `replay` and `platform` - see [Sources and rules](sources-and-rules). Positions: *yes* when the adapter writes rows with a place, *borrowed* when it takes the place from another recording of the same game (see [NVIDIA Highlights](nvidia-highlights)), *no* when the source has none. Memory profiles are not listed: none ship, and each player writes their own (see [Reading memory](memory-reading)).
 
@@ -16,6 +16,7 @@ Kinds: `telemetry`, `gsi`, `log`, `replay` and `platform` - see [Sources and rul
 | [Counter-Strike 2 (replays)](game-cs2-demos) | replay | yes | demos CS2 saves: `<CS2>/game/csgo/replays/*.dem` (downloaded from the match history) and `<CS2>/game/csgo/*.dem` (recorded) |
 | [Counter-Strike 2 (game state)](game-cs2-gsi) | gsi | yes | Game State Integration: HTTP POSTs to 127.0.0.1:3311 configured by `<CS2>\game\csgo\cfg\gamestate_integration_heat3d.cfg` |
 | [DCS World (live data)](game-dcs) | telemetry | yes | the watcher's hook `%USERPROFILE%\Saved` `Games\DCS*\Scripts\Hooks\heat3d-watch.lua`, UDP lines to 127.0.0.1:41993 |
+| [DCS World (live data)](game-tacview-realtime) | telemetry | yes | Tacview's real-time telemetry (the game's Tacview exporter), TCP 127.0.0.1:42674 |
 | [DiRT Rally 2.0 (live data)](game-dirt-rally-2) | telemetry | yes | UDP 127.0.0.1:20777, extradata=3 `(Documents\My` `Games\DiRT` Rally `2.0\hardwaresettings\hardware_settings_config.xml`); while another app holds 20777 the watcher leaves the port to it |
 | [Dota 2 (replays)](game-dota-replays) | replay | yes | replays Dota 2 saves: `<Dota>/game/dota/replays/<match id>.dem` (downloaded in the client, or with `dota-replay <match id>`) |
 | [Dota 2 (game state)](game-dota2-gsi) | gsi | yes | Game State Integration: HTTP POSTs to 127.0.0.1:3312 configured by `<Dota>\game\dota\cfg\gamestate_integration\gamestate_integration_heat3d.cfg` |
@@ -30,6 +31,7 @@ Kinds: `telemetry`, `gsi`, `log`, `replay` and `platform` - see [Sources and rul
 | [Forza Horizon 5 (live data)](game-forza-horizon-5) | telemetry | yes | Forza Data Out, UDP 127.0.0.1:5300 (Dash format); every packet relayed unchanged to 127.0.0.1:5301 |
 | [Forza Horizon 6 (live data)](game-forza-horizon-6) | telemetry | yes | Forza Data Out, UDP 127.0.0.1:5300 (Dash format); every packet relayed unchanged to 127.0.0.1:5301 |
 | [Forza Motorsport (live data)](game-forza-motorsport) | telemetry | yes | Forza Data Out, UDP 127.0.0.1:5300 (Dash format); every packet relayed unchanged to 127.0.0.1:5301 |
+| [Gunner, HEAT, PC! (log files)](game-ghpc) | log | yes | the 3DHeat recorder, a MelonLoader mod (mods/ghpc) the player installs: one .3dheat file a mission in %LOCALAPPDATA%/3DHeat/Watcher/recorders/ghpc, which the viewer opens directly |
 | [Hearthstone (log files)](game-hearthstone) | log | no | `<install>\Logs\Power.log` (or `Logs\Hearthstone_*\Power.log`), written once `%LOCALAPPDATA%\Blizzard\Hearthstone\log.config` has a [Power] section, and every other `*.log` the game writes there |
 | [IL-2 Sturmovik: Great Battles (live data)](game-il2) | telemetry | no | the game's telemetry UDP output to 127.0.0.1:41995 ([KEY = telemetrydevice] in `<game>\data\startup.cfg`) |
 | [IL-2 Sturmovik: Great Battles (replays)](game-il2-tacview) | replay | yes | the game's own Tacview recordings `<game>\data\Tracks\*.acmi` (ACMI 2.x text, plain or zipped) |
