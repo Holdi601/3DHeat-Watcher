@@ -6,7 +6,7 @@ has_children: true
 
 # Games
 
-The watcher knows 51 sources in 45 games and platforms. Each has a page of its own, generated from its adapter: what it records, where from, how to switch it on, how it works, its axes, what was verified.
+The watcher knows 52 sources in 46 games and platforms. Each has a page of its own, generated from its adapter: what it records, where from, how to switch it on, how it works, its axes, what was verified.
 
 Kinds: `telemetry`, `gsi`, `log`, `replay` and `platform` - see [Sources and rules](sources-and-rules.md). Positions: *yes* when the adapter writes rows with a place, *borrowed* when it takes the place from another recording of the same game (see [NVIDIA Highlights](nvidia-highlights.md)), *no* when the source has none. Memory profiles are not listed: none ship, and each player writes their own (see [Reading memory](memory-reading.md)).
 
@@ -23,6 +23,7 @@ Kinds: `telemetry`, `gsi`, `log`, `replay` and `platform` - see [Sources and rul
 | [Counter-Strike 2 (game state)](game-cs2-gsi.md) | gsi | yes | Game State Integration: HTTP POSTs to 127.0.0.1:3311 configured by `<CS2>\game\csgo\cfg\gamestate_integration_heat3d.cfg` |
 | [DCS World (live data)](game-dcs.md) | telemetry | yes | the watcher's hook `%USERPROFILE%\Saved` `Games\DCS*\Scripts\Hooks\heat3d-watch.lua`, UDP lines to 127.0.0.1:41993 |
 | [DCS World (live data)](game-tacview-realtime.md) | telemetry | yes | Tacview's real-time telemetry (the game's Tacview exporter), TCP 127.0.0.1:42674 |
+| [Deadlock (replays)](game-deadlock-demos.md) | replay | yes | demos Deadlock saves: `<Deadlock>/game/citadel/replays/<match id>.dem` (match history -> the match -> Download Replay) |
 | [DiRT Rally 2.0 (live data)](game-dirt-rally-2.md) | telemetry | yes | UDP 127.0.0.1:20777, extradata=3 `(Documents\My` `Games\DiRT` Rally `2.0\hardwaresettings\hardware_settings_config.xml`); while another app holds 20777 the watcher leaves the port to it |
 | [Dota 2 (replays)](game-dota-replays.md) | replay | yes | replays Dota 2 saves: `<Dota>/game/dota/replays/<match id>.dem` (downloaded in the client, or with `dota-replay <match id>`) |
 | [Dota 2 (game state)](game-dota2-gsi.md) | gsi | yes | Game State Integration: HTTP POSTs to 127.0.0.1:3312 configured by `<Dota>\game\dota\cfg\gamestate_integration\gamestate_integration_heat3d.cfg` |

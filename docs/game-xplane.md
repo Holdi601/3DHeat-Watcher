@@ -1,7 +1,7 @@
 ---
 title: "X-Plane (live data)"
 parent: Games
-nav_order: 51
+nav_order: 52
 ---
 
 # X-Plane (live data)

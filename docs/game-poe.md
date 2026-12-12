@@ -1,7 +1,7 @@
 ---
 title: "Path of Exile (log files)"
 parent: Games
-nav_order: 37
+nav_order: 38
 ---
 
 # Path of Exile (log files)

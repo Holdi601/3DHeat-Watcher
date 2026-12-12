@@ -2,6 +2,9 @@
 
 ## 1.5.0
 
+- Deadlock demos (`deadlock-demos`): each demo Deadlock downloads to `<Deadlock>/game/citadel/replays`
+  becomes a session, read by the separate reader `heat3d-deadlock` (3DHeat-Ext-Deadlock): every hero's
+  track, kills, objectives, abilities and shots; the signed-in player's line as statistics.
 - Live view: every row a session records goes at once to 3DHeat's Live view, over a small web server on
   127.0.0.1:41980 (Server-Sent Events: the open sessions, their rows so far, then the new ones; the map
   picture where the game gives one). Only pages of this machine may read it. Settings `live`, `live_port`.

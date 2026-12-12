@@ -1,7 +1,7 @@
 ---
 title: "Rocket League (game state)"
 parent: Games
-nav_order: 41
+nav_order: 42
 ---
 
 # Rocket League (game state)

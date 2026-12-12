@@ -218,6 +218,7 @@ convert it again. A replay that fails to convert is logged and skipped.
 | `wot-replays` | World of Tanks replays (`*.wotreplay`), through the external converter `heat3d-wot-replay` (exporters/ext/wot-replay) |
 | `wows-replays` | World of Warships replays (`*.wowsreplay`), through the external converter `heat3d-wows-replay` (exporters/ext/wows-replay) |
 | `dota-replays` | Dota 2 replays (`*.dem`), through the external reader `heat3d-dota-replay` (3DHeat-Ext-DotaReplay) |
+| `deadlock-demos` | Deadlock demos (`*.dem`), through the external reader `heat3d-deadlock` (3DHeat-Ext-Deadlock) |
 
 ```text
 lol-replays: converted 12 replay(s); `sessions --game` lists them

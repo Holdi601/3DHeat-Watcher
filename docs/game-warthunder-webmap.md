@@ -1,7 +1,7 @@
 ---
 title: "War Thunder (game state)"
 parent: Games
-nav_order: 48
+nav_order: 49
 ---
 
 # War Thunder (game state)

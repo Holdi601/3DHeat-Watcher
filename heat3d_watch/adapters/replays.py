@@ -617,6 +617,96 @@ def record_dota_match(session, match: dict, me: set[str]) -> None:
             session.stat("won", 1 if match["winner"] == p.get("team") else 0)
 
 
+#: The Deadlock demo reader (exporters/ext/deadlock, repository 3DHeat-Ext-Deadlock).
+DEADLOCK = ExtReader("the Deadlock demo reader", "heat3d-deadlock", "heat3d_ext_deadlock", "deadlock",
+                     "3DHeat-Ext-Deadlock", "HEAT3D_DEADLOCK")
+
+
+def deadlock_replay_folders() -> list[Path]:
+    """`<Deadlock>/game/citadel/replays` in every Steam library Deadlock is installed in."""
+    out = []
+    for common in steam_libraries():
+        game = common / "Deadlock" / "game" / "citadel"
+        if game.is_dir():
+            out.append(game / "replays")
+    return out
+
+
+@dataclass
+class DeadlockDemos(ReplayAdapter):
+    """
+    Deadlock's .dem demos (the replays the game downloads), read by the
+    external reader `heat3d-deadlock` (3DHeat-Ext-Deadlock; `HEAT3D_DEADLOCK`
+    may name its source folder) into the session's `deadlock/` folder.
+    """
+
+    def folders(self, ctx: Context) -> list[Path]:
+        return deadlock_replay_folders() + super().folders(ctx)
+
+    def missing(self) -> str | None:
+        why = DEADLOCK.missing(self.id)
+        command = DEADLOCK.command_line()
+        if why is None and command and command[0] == sys.executable:
+            # Run with this Python: the Source 2 demo reader it reads through must be here too.
+            import importlib.util
+
+            if importlib.util.find_spec("gem") is None:
+                return "pip install gem-dota (the Source 2 demo reader, MIT), which heat3d-deadlock reads through"
+        return why
+
+    def convert(self, path: Path, ctx: Context) -> None:
+        if DEADLOCK.command_line() is None:
+            raise FileNotFoundError(DEADLOCK.install)
+        session = ctx.open(self, when=path.stat().st_mtime, meta={"replay": str(path)})
+        try:
+            # The external reader, in a process of its own: a whole match takes minutes and a few hundred megabytes.
+            out = DEADLOCK.run(["convert", str(path.resolve()), "-o", str((session.folder / "deadlock").resolve())])
+            session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
+            summaries = sorted((session.folder / "deadlock").glob("*.match.json"))
+            if out.returncode != 0 or not summaries:
+                session.event("replay_failed", file=path.name)
+                return
+            record_deadlock_match(session, json.loads(summaries[0].read_text(encoding="utf-8")), signed_in_steam_ids())
+            # The match's own table, not its units' or its sidecars (`<match>.units.parquet`, ...).
+            tables = sorted(t for t in (session.folder / "deadlock").glob("*.parquet") if t.name.count(".") == 1)
+            if tables:
+                count_events(session, tables[0])
+        finally:
+            ctx.close(session)
+
+
+def record_deadlock_match(session, match: dict, me: set[str]) -> None:
+    """A Deadlock match document into the session: the result, and the signed-in player's line."""
+    session.meta["match"] = {k: match.get(k) for k in ("match", "map", "winner", "teams", "durationSeconds", "gameBuild")}
+    if match.get("selfCheck"):
+        # The converter's self-check (docs/converters.md in the viewer's repository), its sidecars in `deadlock/`.
+        session.meta["selfCheck"] = match["selfCheck"]
+    if isinstance(match.get("durationSeconds"), (int, float)):
+        session.stat("duration", match["durationSeconds"])
+    for p in match.get("players") or []:
+        if str(p.get("steamId")) not in me:
+            continue
+        session.meta["player"] = p.get("name")
+        session.stat("hero", str(p.get("heroName") or ""))
+        session.stat("team", str(p.get("team") or ""))
+        for key, name in (
+            ("kills", "kills"),
+            ("deaths", "deaths"),
+            ("assists", "assists"),
+            ("souls", "souls"),
+            ("lastHits", "last_hits"),
+            ("denies", "denies"),
+            ("heroDamage", "hero_damage"),
+            ("heroHealing", "hero_healing"),
+            ("objectiveDamage", "objective_damage"),
+        ):
+            value = p.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                session.stat(name, value)
+        if match.get("winner"):
+            session.stat("won", 1 if match["winner"] == p.get("team") else 0)
+
+
 ADAPTERS = [
     Cs2Demos(
         id="cs2-demos",
@@ -704,6 +794,28 @@ ADAPTERS = [
             "size": "the sidecars together are somewhat larger than the replay itself, the packets and the entities the biggest; "
             "a whole match takes a minute or two in one process",
         },
+    ),
+    DeadlockDemos(
+        id="deadlock-demos",
+        game="Deadlock",
+        patterns=("*.dem",),
+        source="demos Deadlock saves: <Deadlock>/game/citadel/replays/<match id>.dem (match history -> the match -> Download Replay)",
+        records=(
+            "every hero's position, facing, health, level, souls and score, 8 times a second",
+            "kills, deaths and assists where they happened; Guardians, Walkers, Base Guardians, Shrines, the Patron and the Mid-Boss where they fell",
+            "every ability cast, every shot (with its direction), damage between heroes, souls, item buys, chat, map pings and map lines",
+            "every other unit (troopers, neutrals, objectives, summons) once a second",
+            "the result and every player's line; the signed-in player's as statistics",
+            "everything else the demo holds, kept whole beside the table: every network message, every entity property change, every string table entry",
+        ),
+        enable="download a match's replay in Deadlock (match history -> the match -> Download Replay); install the reader: "
+        "github.com/Holdi601/3DHeat-Ext-Deadlock (`heat3d-deadlock`, brings gem-dota)",
+        # As the converter's table says in its footer: Source 2 world units (an inch), Z up, drawn with Y negated.
+        axes=Axes(up="z", flip_y=True, units="Deadlock world units (an inch; the minimap spans -10752..10752)"),
+        verified="checked on a real match's demo: deaths and kills match the game's own scoreboard for all twelve players, "
+        "and the heroes stand on the level the reader builds from the install; the folder watch and statistics by tests "
+        "on synthetic data",
+        multiplayer=True,
     ),
 ]
 

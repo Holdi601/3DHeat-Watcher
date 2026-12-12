@@ -1,7 +1,7 @@
 ---
 title: "Dota 2 (game state)"
 parent: Games
-nav_order: 14
+nav_order: 15
 ---
 
 # Dota 2 (game state)

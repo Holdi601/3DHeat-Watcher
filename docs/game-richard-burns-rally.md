@@ -1,7 +1,7 @@
 ---
 title: "Richard Burns Rally (live data)"
 parent: Games
-nav_order: 40
+nav_order: 41
 ---
 
 # Richard Burns Rally (live data)

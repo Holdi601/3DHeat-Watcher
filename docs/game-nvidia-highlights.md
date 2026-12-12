@@ -1,7 +1,7 @@
 ---
 title: "NVIDIA highlights (platform)"
 parent: Games
-nav_order: 36
+nav_order: 37
 ---
 
 # NVIDIA highlights (platform)

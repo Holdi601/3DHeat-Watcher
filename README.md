@@ -115,6 +115,7 @@ python -m heat3d_watch replays warthunder-replays [folder]  # War Thunder replay
 python -m heat3d_watch replays wot-replays [folder]   # World of Tanks replays, through the external converter (see below)
 python -m heat3d_watch replays wows-replays [folder]  # World of Warships replays, likewise
 python -m heat3d_watch replays dota-replays [folder]  # Dota 2 replays, through the 3DHeat-Ext-DotaReplay reader (see below)
+python -m heat3d_watch replays deadlock-demos [folder]  # Deadlock demos, through the 3DHeat-Ext-Deadlock reader (see below)
 python -m heat3d_watch replays lol-replays [folder]   # League of Legends replays, through the 3DHeat-Ext-Riot reader
 python -m heat3d_watch dota-replay <match id> --convert  # fetch a public Dota 2 match's replay from Valve and convert it (needs internet)
 python -m heat3d_watch dota-map -o dota.glb      # the Dota 2 map from your install as a 3D level (needs the 3DHeat-Ext-Dota tool)
@@ -245,6 +246,13 @@ a 3D level under those tables - ground, cliffs, water, trees and buildings - fro
 the game's own files; once it is installed, `dota-map -o dota.glb` runs it:
 [Dota 2 map](https://holdi601.github.io/3DHeat-Watcher/dota-map.html).
 
+**Deadlock demos** (`.dem`) are read by
+[3DHeat-Ext-Deadlock](https://github.com/Holdi601/3DHeat-Ext-Deadlock) (`heat3d-deadlock`,
+which reads through gem-dota, MIT): each demo the game downloads to `<Deadlock>/game/citadel/replays`
+(match history -> the match -> Download Replay) becomes a session with every hero's track, the kills,
+objectives, abilities and shots. The same tool makes the maps from your install as levels. Details:
+[Deadlock demos](https://holdi601.github.io/3DHeat-Watcher/game-deadlock-demos.html).
+
 While no game is running the watcher looks for a newer release and announces it once
 (log and notification). It installs it and starts again only when you chose automatic updates
 (`--auto-update`, the window's *Update automatically*, or `HEAT3D_AUTO_UPDATE=1`) - never in the middle of a game; otherwise update with `update` or from the window.
@@ -283,6 +291,7 @@ own project, with its own releases and licence:
 | [Ext-DotaReplay](https://github.com/Holdi601/3DHeat-Ext-DotaReplay) | Dota 2 replays into tables and match documents | [site](https://holdi601.github.io/3DHeat-Ext-DotaReplay/) |
 | [Ext-Riot](https://github.com/Holdi601/3DHeat-Ext-Riot) | what League of Legends and VALORANT replays carry in the open | [site](https://holdi601.github.io/3DHeat-Ext-Riot/) |
 | [Ext-Dota](https://github.com/Holdi601/3DHeat-Ext-Dota) | the Dota 2 map from your own install as a 3D level | [site](https://holdi601.github.io/3DHeat-Ext-Dota/) |
+| [Ext-Deadlock](https://github.com/Holdi601/3DHeat-Ext-Deadlock) | Deadlock demos into tables and match documents; its maps from your own install as 3D levels | [site](https://holdi601.github.io/3DHeat-Ext-Deadlock/) |
 | [Ext-Forza](https://github.com/Holdi601/3DHeat-Ext-Forza) | Forza courses, races and cars from your own install | [site](https://holdi601.github.io/3DHeat-Ext-Forza/) |
 | [Ext-Battlefield](https://github.com/Holdi601/3DHeat-Ext-Battlefield) | Battlefield levels (Frostbite) as 3D levels | [site](https://holdi601.github.io/3DHeat-Ext-Battlefield/) |
 | [Ext-BeamNG](https://github.com/Holdi601/3DHeat-Ext-BeamNG) | BeamNG.drive courses | [site](https://holdi601.github.io/3DHeat-Ext-BeamNG/) |

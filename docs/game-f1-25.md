@@ -1,7 +1,7 @@
 ---
 title: "EA SPORTS F1 25 (live data)"
 parent: Games
-nav_order: 17
+nav_order: 18
 ---
 
 # EA SPORTS F1 25 (live data)

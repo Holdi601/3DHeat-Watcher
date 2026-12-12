@@ -1,7 +1,7 @@
 ---
 title: "IL-2 Sturmovik: Great Battles (replays)"
 parent: Games
-nav_order: 29
+nav_order: 30
 ---
 
 # IL-2 Sturmovik: Great Battles (replays)

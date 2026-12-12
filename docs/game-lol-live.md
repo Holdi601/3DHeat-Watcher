@@ -1,7 +1,7 @@
 ---
 title: "League of Legends (game state)"
 parent: Games
-nav_order: 31
+nav_order: 32
 ---
 
 # League of Legends (game state)

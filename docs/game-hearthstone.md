@@ -1,7 +1,7 @@
 ---
 title: "Hearthstone (log files)"
 parent: Games
-nav_order: 27
+nav_order: 28
 ---
 
 # Hearthstone (log files)

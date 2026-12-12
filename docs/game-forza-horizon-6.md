@@ -1,7 +1,7 @@
 ---
 title: "Forza Horizon 6 (live data)"
 parent: Games
-nav_order: 24
+nav_order: 25
 ---
 
 # Forza Horizon 6 (live data)

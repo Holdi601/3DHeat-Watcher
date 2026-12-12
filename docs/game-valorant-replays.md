@@ -1,7 +1,7 @@
 ---
 title: "VALORANT (replays)"
 parent: Games
-nav_order: 46
+nav_order: 47
 ---
 
 # VALORANT (replays)

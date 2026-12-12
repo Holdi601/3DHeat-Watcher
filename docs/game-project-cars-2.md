@@ -1,7 +1,7 @@
 ---
 title: "Project CARS 2 (live data)"
 parent: Games
-nav_order: 38
+nav_order: 39
 ---
 
 # Project CARS 2 (live data)
