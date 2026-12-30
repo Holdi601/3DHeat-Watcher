@@ -6,6 +6,9 @@
   for the whole length, with their kills? The answer, `good` or `incomplete` with the reason, is in the
   table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
   (https://github.com/Holdi601/3DHeat/blob/main/docs/converters.md#the-verdict).
+- Every recorded lap says whether it is whole (`selfCheck.check` in the lap, or in each lap of a session): positions
+  there, the way driven fits the speed, no stretch missing in the middle, the length fits the game's lap time. A lap
+  not driven or recorded from line to line is said to be a part, not blamed.
 - **Games and replays**, a page of the window: every game with its own switches - watch it or not, turn new
   replays into matches right away or not, and what becomes of the original afterwards (it stays, moves into
   the library, or goes to the recycle bin) - over one default. The 3DHeat app shows and changes the same

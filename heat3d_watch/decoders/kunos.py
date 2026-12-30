@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from .. import heat3d_check
 from .lapfile import RawLog, clean
 
 WHEELS = ("FL", "FR", "RL", "RR")
@@ -477,7 +478,7 @@ def lap_filename(lap: KLap, game: str) -> str:
 def write(lap: KLap, folder: Path, *, game: str, track: str | None, car: str | None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / lap_filename(lap, game)
-    path.write_text(json.dumps(document(lap, game=GAME_NAMES[game], track=track, car=car), separators=(",", ":")), encoding="utf-8")
+    path.write_text(json.dumps(heat3d_check.stamp_lap(document(lap, game=GAME_NAMES[game], track=track, car=car)), separators=(",", ":")), encoding="utf-8")
     return path
 
 
