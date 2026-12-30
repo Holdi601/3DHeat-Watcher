@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The question where your library should be says why it suggests a drive (it has the most room), and when the drive
+  of the folders you already have is nearly full; then the new folder is ticked.
+
 ## 1.6.0
 
 - Every session's table checks itself: are the units there, inside the map, moving at a plausible speed,

@@ -246,6 +246,40 @@ def test_the_answer_and_the_words(folder, tmp_path):
     assert library.rule(library.read()["replays"], "cs2")["after"] == "keep"
 
 
+def test_a_nearly_full_drive_and_the_one_with_room(folder, tmp_path, monkeypatch):
+    from collections import namedtuple
+
+    from heat3d_watch import games_page as page
+
+    use, gb = namedtuple("use", "total used free"), 1 << 30
+    old = tmp_path / "old"
+    old.mkdir()
+    library.change({"levelsDir": str(old)})
+    monkeypatch.setattr(page.shutil, "disk_usage", lambda p: use(894 * gb, 838 * gb, 56 * gb) if Path(p) == old else use(3700 * gb, 2964 * gb, 736 * gb))
+    assert page.full_folders() == [old] and not page.nearly_full(tmp_path)
+    assert "because it has the most room: 736 GB free" in page.about(str(tmp_path / "x"), True)
+    assert "most room" not in page.about(str(tmp_path / "x"))
+
+    tk = pytest.importorskip("tkinter")
+    from heat3d_watch.app import gui, update
+    from heat3d_watch.standalone_spec import SPEC
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    root.withdraw()
+    try:
+        (folder / "library.sqlite").write_bytes(b"")
+        monkeypatch.setattr(page, "suggestion", lambda: (tmp_path / "3DHeat Library", True))
+        app = gui.App(root, SPEC, update.Target(SPEC.repo, SPEC.id, SPEC.name, SPEC.version), gui.Model(SPEC), check_updates=False)
+        assert app.own_view.kind.get() == "root", "the drive with room is ticked"
+        monkeypatch.setattr(page, "full_folders", list)
+        assert page.Question(app).kind.get() == "existing"
+    finally:
+        root.destroy()
+
+
 def test_keeping_the_old_folders(folder):
     from heat3d_watch import games_page as page
 

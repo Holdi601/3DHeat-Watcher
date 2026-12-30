@@ -22,7 +22,7 @@ AFTER_SHORT = {"keep": "originals stay", "move": "originals moved to the library
 DELETE_TEXT = ("After a new replay of {name} was converted and checked, the original goes to the recycle bin.\n\n"
                "If a later version of 3DHeat can read more out of a replay, it cannot do that for these matches any more.\n\n"
                "Replays you already have stay. A match that may not be complete keeps its original.")
-LITTLE = 20 << 30
+LITTLE = 50 << 30  # as the app
 
 
 def first() -> bool:
@@ -33,17 +33,34 @@ def first() -> bool:
 # ---------------------------------------------------------------------- where the library could be
 
 
-def _free(p: Path) -> int | None:
+def _usage(p: Path):
     while not p.exists() and p != p.parent:
         p = p.parent
     try:
-        return shutil.disk_usage(p).free
+        return shutil.disk_usage(p)
     except OSError:
         return None
 
 
-def suggestion() -> Path:
-    """The disk with the most room that is not the system's, else the user's own folder."""
+def _free(p: Path) -> int | None:
+    u = _usage(p)
+    return u.free if u else None
+
+
+def nearly_full(p: Path) -> bool:
+    """Too little left there for a library: little room, or a drive almost full (the app's rule)."""
+    u = _usage(p)
+    return u is not None and (u.free < LITTLE or (u.free < 4 * LITTLE and u.free < u.total // 10))
+
+
+def full_folders() -> list[Path]:
+    """The folders in use whose drive is nearly full."""
+    s = library.read()
+    return [p for k in ("outputDir", "levelsDir", "libraryDir") if s.get(k) and (p := Path(s[k])).is_dir() and nearly_full(p)]
+
+
+def suggestion() -> tuple[Path, bool]:
+    """A folder on the disk with the most room that is not the system's (True), else in the user's own folder (False)."""
     best: tuple[int, Path] | None = None
     if sys.platform == "win32":
         import ctypes
@@ -56,7 +73,7 @@ def suggestion() -> Path:
             free = _free(Path(d)) or 0
             if free > LITTLE and (best is None or free > best[0]):
                 best = (free, Path(d))
-    return (best[1] if best else Path.home()) / "3DHeat Library"
+    return (best[1] if best else Path.home()) / "3DHeat Library", best is not None
 
 
 def problem(text: str) -> str | None:
@@ -75,7 +92,7 @@ def problem(text: str) -> str | None:
     return None
 
 
-def about(text: str) -> str:
+def about(text: str, suggested: bool = False) -> str:
     """What to know of a folder before choosing it: its room, and whether it is the system's drive."""
     p = Path(text.strip().strip('"'))
     free = _free(p)
@@ -83,6 +100,8 @@ def about(text: str) -> str:
         return ""
     gb = f"{free / (1 << 30):,.0f} GB"
     out = f"Only {gb} free there. Maps and matches can get large: a bigger drive is better." if free < LITTLE else f"{gb} free there."
+    if suggested and free >= LITTLE:
+        out = f"3DHeat suggests drive {p.drive} because it has the most room: {gb} free. (The drive your system is on is left out.)"
     if sys.platform == "win32" and p.drive.upper() == os.environ.get("SystemDrive", "C:").upper():
         out += " This is the drive your system is on. If it gets full, the whole computer slows down."
     if text.strip().startswith("\\\\"):
@@ -198,8 +217,13 @@ class Question(View):
 
     def __init__(self, app) -> None:
         tk = app.tk
-        self.kind = tk.StringVar(value="existing" if (games.folder() / "library.sqlite").exists() else "root")
-        self.path = tk.StringVar(value=str(library.read().get("root") or suggestion()))
+        folder, most_room = suggestion()
+        root = library.read().get("root")
+        self.suggested = str(folder) if most_room and not root else None
+        self.full = full_folders()
+        better = bool(self.full and self.suggested and not nearly_full(folder))
+        self.kind = tk.StringVar(value="existing" if (games.folder() / "library.sqlite").exists() and not better else "root")
+        self.path = tk.StringVar(value=str(root or folder))
         self.convert = tk.BooleanVar(value=True)
         super().__init__(app)
         self.redraw()
@@ -229,6 +253,10 @@ class Question(View):
             card.pack(fill="x", pady=(0, px(8)))
             ttk.Radiobutton(card, text=title, value=value, variable=self.kind, style="Card.TRadiobutton", cursor="hand2").pack(anchor="w")
             app.label(card, hint, size=9.5, fg="dim", bg="panel").pack(anchor="w", padx=(px(24), 0))
+            if value == "existing":
+                for p in self.full:
+                    app.label(card, f"The drive of {p} is nearly full: only {(_free(p) or 0) / (1 << 30):,.0f} GB free.", size=9.5, fg="warn", bg="panel",
+                              wrap=640).pack(anchor="w", padx=(px(24), 0), pady=(px(4), 0))
             if value == "root":
                 row = app.frame(card, "panel")
                 row.pack(fill="x", padx=(px(24), 0), pady=(px(10), 0))
@@ -247,7 +275,7 @@ class Question(View):
                 def tell(*_a, note=note) -> None:
                     if note.winfo_exists():
                         why = problem(self.path.get())
-                        note.config(text=why or about(self.path.get()), fg=app.c("warn" if why else "dim"))
+                        note.config(text=why or about(self.path.get(), self.path.get() == self.suggested), fg=app.c("warn" if why else "dim"))
 
                 self.path.trace_add("write", tell)
                 tell()
