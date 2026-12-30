@@ -46,6 +46,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import heat3d_check
 from .live import hub as _live
 
 #: Columns every table has, in this order.
@@ -541,6 +542,8 @@ def write_table(folder: Path, axes: Axes, game: str, geo: dict[str, Any] | None 
     meta = dict(table.schema.metadata or {})
     meta[b"heat3d"] = json.dumps(hints).encode("utf-8")
     table = table.replace_schema_metadata(meta)
+    # Does the session hold a whole track? The verdict goes in the footer, as from every 3DHeat converter.
+    table = heat3d_check.stamp(table, None, game, rules=heat3d_check.session_rules(axes.up))
     out = folder / "heat.parquet"
     pq.write_table(table, out)
     return out
