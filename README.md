@@ -167,6 +167,9 @@ Everything goes to `%LOCALAPPDATA%\3DHeat\Watcher` (set `HEAT3D_WATCH_HOME`, or
   (`sessions`, `events`, `stats`) any SQL tool or spreadsheet reads
 - `watcher.log` - what the watcher did
 
+Something wrong or missing? In 3DHeat press **Reports** (top right) and tell us: the Watcher's log goes along,
+without names and folders ([how](https://github.com/Holdi601/3DHeat/blob/main/docs/crash-reports.md)).
+
 `heat.parquet` has `time`, `ms`, `event`, `x`, `y`, `z`, `player`, `team`, `session` and the
 game's own fields as columns; its footer tells the viewer the axes and units, so it opens
 with nothing to set. Every file and column: [The data](https://holdi601.github.io/3DHeat-Watcher/the-data.html).
