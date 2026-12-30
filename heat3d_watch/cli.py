@@ -254,6 +254,44 @@ def cmd_replays(args: argparse.Namespace, s: Settings) -> int:
     return 0
 
 
+def cmd_copies(args: argparse.Namespace, s: Settings) -> int:
+    """The safety copies of games that delete their own replays: how it stands, on, off, or one look now."""
+    from . import copies, games
+    from .app import library
+
+    if args.game and args.game not in copies.SOURCES:
+        print(f"no such game {args.game!r}; these delete their own replays: {', '.join(copies.SOURCES)}", file=sys.stderr)
+        return 2
+    patch: dict = {}
+    if args.on or args.off:
+        patch["copy"] = bool(args.on)
+    if args.have:
+        if not args.game:
+            print("--have needs a game", file=sys.stderr)
+            return 2
+        folders = [Path(p).resolve() for p in args.have]
+        bad = next((p for p in folders if not p.is_dir()), None)
+        if bad:
+            print(f"no folder {bad}", file=sys.stderr)
+            return 2
+        old = games.Rules().game(args.game).get("have") or []
+        patch["have"] = [*old, *(str(p) for p in folders if str(p) not in old)]
+    if patch:
+        library.change({"replays": {"games": {args.game: patch}} if args.game else {"default": patch}})
+    rules = games.Rules()
+    if args.now:
+        _logging(s, False)
+        copies.Copies(s.data_dir).step(rules, set(), wait=True)
+    for g, src in copies.SOURCES.items():
+        if args.game and g != args.game:
+            continue
+        r, c = rules.rule(g), copies.report(g)
+        keeps = f"keeps {src.keeps}" if src.keeps else "replaces older ones"
+        print(f"{g:<11} {'on ' if r['watch'] and r['copy'] else 'off'}  the game {keeps}: {c['files']} there, {c['bytes'] / 1e6:,.0f} MB; "
+              f"{c['copies']} kept, {c['copiesBytes'] / 1e6:,.0f} MB in {c['folder']}")
+    return 0
+
+
 def cmd_dota_replay(args: argparse.Namespace, s: Settings) -> int:
     """
     A public match's replay from Valve, by match id, through OpenDota's record of
@@ -473,6 +511,13 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("adapter", help="a replay adapter's id from `games` (cs2-demos, lol-replays, ...)")
     rp.add_argument("folder", nargs="?", help="convert the replays in this folder instead of the game's own")
     rp.add_argument("-v", "--verbose", action="store_true")
+    cp = sub.add_parser("copies", help="keep copies of replays a game deletes by itself (World of Warships, Rainbow Six, ...)")
+    cp.add_argument("game", nargs="?", help="wows, wot, warthunder or r6; without it, all of them")
+    onoff = cp.add_mutually_exclusive_group()
+    onoff.add_argument("--on", action="store_true", help="switch it on (the same switch as in the window and the app)")
+    onoff.add_argument("--off", action="store_true", help="switch it off; copies made stay")
+    cp.add_argument("--have", action="append", metavar="FOLDER", help="a folder with copies you made yourself: they are not copied again")
+    cp.add_argument("--now", action="store_true", help="look once now, for the games that are on")
     dr = sub.add_parser("dota-replay", help="download a public Dota 2 match's replay")
     dr.add_argument("match", type=int, nargs="+", help="match ids (from the client, OpenDota or Dotabuff)")
     dr.add_argument("-o", "--out", help="the folder to save to (default: Dota's own replays folder)")
@@ -524,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
         "stats": cmd_stats,
         "table": cmd_table,
         "replays": cmd_replays,
+        "copies": cmd_copies,
         "dota-replay": cmd_dota_replay,
         "dota-map": cmd_dota_map,
         "ghpc": cmd_ghpc,

@@ -307,7 +307,7 @@ def test_the_page_draws_and_follows_the_other_window(folder, tmp_path):
         app.own_view.done()
         v = app.own_view
         assert isinstance(v, page.Games)
-        for g in ("cs2", "iracing"):
+        for g in ("cs2", "iracing", "wows"):
             v.open_row = g
             v.redraw()
         # The app's window changes a rule; this one shows it at its next look.

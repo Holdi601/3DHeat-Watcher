@@ -19,6 +19,11 @@
       { "now": 200, "patch": { "games": { "a": { "watch": false } } }, "rules": { "a": { "watch": false, "own": true } } },
       { "now": 300, "patch": { "games": { "a": null } }, "rules": { "a": { "watch": true, "convert": true, "own": false, "since": 300 }, "b": { "since": 100 } } }
     ] },
+    { "name": "safety copies are off until asked for, and a game may say otherwise", "steps": [
+      { "now": 100, "patch": { "default": { "convert": true } }, "rules": { "a": { "copy": false, "own": false } } },
+      { "now": 200, "patch": { "default": { "copy": true }, "games": { "b": { "copy": false } } }, "rules": { "a": { "copy": true, "own": false, "since": 100 }, "b": { "copy": false, "own": true } } },
+      { "now": 300, "patch": { "games": { "a": { "after": "delete" }, "b": null } }, "rules": { "a": { "copy": false }, "b": { "copy": true, "own": false } } }
+    ] },
     { "name": "deleting is never a default", "steps": [
       { "now": 100, "patch": { "default": { "convert": true, "after": "delete" } }, "rules": { "a": { "after": "keep", "deleteSince": null } } }
     ] },

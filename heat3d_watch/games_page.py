@@ -145,6 +145,19 @@ def words(rule: dict, files: bool) -> str:
     return "new replays converted, " + AFTER_SHORT[rule["after"]]
 
 
+def copy_words(c: dict) -> tuple[str, str]:
+    """The switch of a game that deletes its own replays, and what it uses."""
+    now = f"{c['copies']} kept, {_mb(c['copiesBytes'])}, in {c['folder']}" if c["copies"] else \
+        f"Nothing kept yet. The game has {c['files']} now ({_mb(c['bytes'])})."
+    why = f"This game keeps only its newest {c['keeps']} and deletes the older ones." if c.get("keeps") else \
+        "This game deletes or replaces older replays by itself."
+    return "Keep a copy of every replay in the library", f"{why} {now}"
+
+
+def _mb(n: int) -> str:
+    return f"{n / (1 << 30):,.1f} GB" if n >= 1 << 30 else f"{n / (1 << 20):,.0f} MB"
+
+
 def patch_of(game: str | None, key: str, value) -> dict:
     """The change of one switch: of a game's own rule, or of the default (`game` None)."""
     return {"replays": {"default": {key: value}} if game is None else {"games": {game: {key: value}}}}
@@ -152,7 +165,7 @@ def patch_of(game: str | None, key: str, value) -> dict:
 
 def back_to_default(game: str) -> dict:
     """A game follows the default again; the folders the user gave it stay."""
-    return {"replays": {"games": {game: {"watch": None, "convert": None, "after": None, "output": None}}}}
+    return {"replays": {"games": {game: {"watch": None, "convert": None, "after": None, "output": None, "copy": None}}}}
 
 
 # ---------------------------------------------------------------------- drawing
@@ -398,6 +411,8 @@ class Games(View):
         self.check(card, "Watch games", d["watch"], lambda on: self.change(patch_of(None, "watch", on))).pack(anchor="w")
         self.check(card, "Convert new replays right away", d["convert"], lambda on: self.change(patch_of(None, "convert", on))).pack(anchor="w")
         self.after(card, d["after"], lambda v: self.change(patch_of(None, "after", v)), delete=False)
+        self.check(card, "Keep a copy of the replays of games that delete them by themselves", d["copy"],
+                   lambda on: self.change(patch_of(None, "copy", on))).pack(anchor="w", pady=(px(6), 0))
         note = "Deleting originals can only be switched on for a single game, further down." if self.has_app else \
             "Originals can be moved or deleted once the 3DHeat app is on this computer and was opened once."
         app.label(card, note, size=9, fg="faint", bg="panel").pack(anchor="w", pady=(px(6), 0))
@@ -450,6 +465,14 @@ class Games(View):
             if not rule["watch"]:
                 c.state(["disabled"])
             self.after(box, rule["after"], lambda v: self.set_after(g, v), delete=True)
+            if g.get("copies"):
+                text, note = copy_words(g["copies"])
+                c = self.check(box, text, rule["copy"], lambda on: self.change(patch_of(id, "copy", on)))
+                c.pack(anchor="w", pady=(px(6), 0))
+                if not rule["watch"] or rule["after"] == "delete":
+                    c.state(["disabled"])
+                    note = "No copies while the originals go to the recycle bin." if rule["watch"] else note
+                app.label(box, note, size=9.5, fg="dim", bg="panel", wrap=640).pack(anchor="w", padx=(px(24), 0))
             conv = g.get("converter")
             if self.has_app and "converter" in g and not (conv or {}).get("installed"):
                 app.label(box, "The converter for this game is not installed yet: get it in the app, Library, Tools.", size=9.5, fg="warn",

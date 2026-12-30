@@ -45,6 +45,7 @@ def _loop(tmp_path, monkeypatch, *, auto: bool):
     w = watcher.Watcher.__new__(watcher.Watcher)
     w.settings, w.active, w.adapters, w.last_update_check, w.announced = Settings(data=str(tmp_path / "w")), {}, {}, 0.0, None
     w.companion = games.Companion()
+    w.copies = watcher.copies.Copies(tmp_path)
     w.maybe_update()
     w.last_update_check = 0.0
     w.maybe_update()  # an hour later: the same release is not announced again

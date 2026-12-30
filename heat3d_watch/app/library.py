@@ -25,7 +25,7 @@ from pathlib import Path
 from . import paths
 
 KEEP, MOVE, DELETE = "keep", "move", "delete"
-OWN = ("watch", "convert", "after", "output")
+OWN = ("watch", "convert", "after", "output", "copy")
 
 # A game's folder in the library's own folder, by its id (the plugins' names; the app's tests compare them).
 GAME_FOLDERS = {
@@ -122,7 +122,7 @@ def default_rule(replays: dict) -> dict:
     d = replays.get("default") or {}
     after = d.get("after", KEEP)
     return {"watch": d.get("watch", True), "convert": d.get("convert", False),
-            "after": KEEP if after == DELETE else after, "since": d.get("since")}
+            "after": KEEP if after == DELETE else after, "since": d.get("since"), "copy": d.get("copy", False)}
 
 
 def rule(replays: dict, game: str) -> dict:
@@ -130,8 +130,11 @@ def rule(replays: dict, game: str) -> dict:
     g = (replays.get("games") or {}).get(game) or {}
     d = default_rule(replays)
     since = g.get("since")
+    after = g.get("after", d["after"])
     return {
-        "watch": g.get("watch", d["watch"]), "convert": g.get("convert", d["convert"]), "after": g.get("after", d["after"]),
+        "watch": g.get("watch", d["watch"]), "convert": g.get("convert", d["convert"]), "after": after,
+        # Safety copies of a game that deletes its own replays; none where the user wants the originals gone.
+        "copy": g.get("copy", d["copy"]) and after != DELETE,
         "folders": list(g.get("folders") or []), "output": g.get("output"),
         "since": d["since"] if since is None else since, "deleteSince": g.get("deleteSince"),
         "own": any(g.get(k) not in (None, []) for k in OWN),
@@ -245,6 +248,17 @@ def game_folder(settings: dict, game: str) -> str:
     if not settings.get("root"):
         return game
     return (settings.get("gameFolders") or {}).get(game) or GAME_FOLDERS.get(game, game)
+
+
+def originals_dir(game: str) -> Path:
+    """Where the library has a game's original replays (the app's rule, `Settings::originals_of`)."""
+    s = read()
+    base = s.get("originalsDir")
+    if not base:
+        levels = os.environ.get("HEAT3D_LEVELS")
+        out = Path(s["outputDir"]) if s.get("outputDir") else (Path(levels).parent if levels else data_dir()) / "converted"
+        base = out.parent / "Originals"
+    return Path(base) / game_folder(s, game)
 
 
 def matches_dir(game: str) -> Path | None:

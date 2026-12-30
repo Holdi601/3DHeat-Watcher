@@ -64,6 +64,32 @@ priority. Originals are moved or deleted by that queue only, after it has checke
 they always stay. How that works, and when an original may go, is in
 [The Library](https://github.com/Holdi601/3DHeat/blob/main/docs/library.md#new-replays-by-themselves).
 
+## Copies of replays a game deletes
+
+Some games keep only their newest replays:
+
+| Game | What it keeps |
+|---|---|
+| World of Warships | the last 30 battles |
+| Rainbow Six Siege | the last 12 matches |
+| War Thunder | a limited number of the replays it named itself; renamed ones stay |
+| World of Tanks | set to record the last battle only: that one |
+
+IL-2 and DCS World delete no recordings, so they have no such switch.
+
+**Keep a copy of every replay in the library** is off until you switch it on: for one game in its row on **Games and
+replays**, or for all four in the default on top. Each finished replay is then copied into the library's
+`Originals` folder of that game. The row says how many are kept and how much room they use.
+
+- The game's own file is only read. The file of a running battle is left alone until the game is done with it.
+- A battle is never kept twice. If you made copies yourself, name their folder once:
+  `python -m heat3d_watch copies wows --have D:\My replays`.
+- A copy you delete is not made again.
+- Where a game's originals go to the recycle bin after converting, no copies are made.
+- 1 GB always stays free on the drive.
+
+`python -m heat3d_watch copies` shows how it stands, `copies wows --on` and `--off` are the switch, `--now` looks once.
+
 ## NVIDIA highlights
 
 Games that support NVIDIA Highlights tell the NVIDIA App only *that* a moment

@@ -28,6 +28,7 @@ import time
 import zipfile
 from pathlib import Path
 
+from . import copies
 from .app import library
 
 log = logging.getLogger("heat3d_watch")
@@ -150,6 +151,10 @@ class Rules:
     def rule(self, game: str) -> dict:
         return library.rule(self.all().get("replays") or {}, game)
 
+    def game(self, game: str) -> dict:
+        """What the settings say of the game itself, as they are."""
+        return ((self.all().get("replays") or {}).get("games") or {}).get(game) or {}
+
     def watched(self, adapter) -> bool:
         """Whether an adapter may run at all by its game's switch."""
         g = game_of(adapter)
@@ -173,6 +178,7 @@ def listed(adapters, processes: dict | None = None) -> list[dict]:
     """
     Every game the watcher knows, one row each, for the app and the watcher's window:
     `{id, name, found}`. Found: running now, seen running before, or installed through Steam.
+    `copies`, of a game that deletes its own replays: how many there are and how many are kept (`copies.report`).
     """
     from .adapters.replays import steam_libraries
 
@@ -182,13 +188,18 @@ def listed(adapters, processes: dict | None = None) -> list[dict]:
     except OSError:
         steam = set()
     rows: dict[str, dict] = {}
+    told: dict[str, dict] = {}
     for a in adapters:
         g = game_of(a)
         if g is None:
             continue
+        if g not in rows and (c := copies.report(g)) is not None:
+            told[g] = c
         row = rows.setdefault(g, {"id": g, "name": NAMES.get(g, a.game), "found": g in before})
         running = processes is not None and any(e.lower() in processes for e in a.exes if e.lower() not in ("java.exe", "javaw.exe"))
         row["found"] = row["found"] or running or a.game.lower() in steam
+    for g, c in told.items():
+        rows[g]["copies"] = c
     return sorted(rows.values(), key=lambda r: (not r["found"], r["name"].lower()))
 
 
@@ -207,6 +218,8 @@ def rows(adapters) -> list[dict]:
     for g in listed(adapters):
         r = out.setdefault(g["id"], {**g, "files": g["id"] in own, "folders": []})
         r["found"] = bool(r.get("found")) or g["found"]
+        if g.get("copies"):
+            r["copies"] = g["copies"]
     return sorted(out.values(), key=lambda r: (not r.get("found"), str(r.get("name", "")).lower()))
 
 
