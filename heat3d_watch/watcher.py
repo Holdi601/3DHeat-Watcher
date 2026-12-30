@@ -25,6 +25,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import games
 from .adapters import Adapter, Context, load
 from .config import Settings
 
@@ -105,6 +106,13 @@ class Watcher:
         #: Adapters that gave up, by id -> the pid they gave up on, so they are not restarted at once.
         self.benched: dict[str, int | None] = {}
         self.last_update_check = 0.0
+        #: The user's rules per game, shared with the 3DHeat app, and the app's queue run for them.
+        self.rules = games.Rules()
+        self.companion = games.Companion()
+        self.tail = games.Tail(self.adapters)
+        #: The games whose replays the app's queue converts, as of the last look.
+        self.queued: set[str] = set()
+        self.told: tuple | None = None
         #: The release last announced, so a newer one is announced once, not every hour.
         self.announced: str | None = None
 
@@ -117,7 +125,9 @@ class Watcher:
         for a in self.adapters.values():
             if a.id in s.disabled or a.missing():
                 continue
-            if a.kind == "replay" and not s.replays:
+            if a.kind == "replay" and not (s.replays and self.rules.converts_itself(a, self.queued)):
+                continue
+            if not self.rules.watched(a):
                 continue
             if a.kind == "memory" and not s.memory:
                 continue
@@ -138,6 +148,7 @@ class Watcher:
 
     def step(self) -> None:
         procs = running_processes()
+        self.library(procs)
         want = self.wanted(procs)
         for aid, runner in list(self.active.items()):
             if aid not in want or not runner.is_alive():
@@ -157,6 +168,20 @@ class Watcher:
             r = Runner(self.adapters[aid], ctx)
             self.active[aid] = r
             r.start()
+
+    def library(self, procs: dict) -> None:
+        """The library's side of a look: the games told to the app, its queue running or not, its matches counted."""
+        try:
+            self.queued = games.queue_reads()
+            now = (int(time.time() // 300), frozenset(a.id for a in self.adapters.values() if any(e.lower() in procs for e in a.exes)))
+            if now != self.told:
+                self.told = now
+                games.tell(self.adapters.values(), procs)
+            wanted = self.settings.replays and self.rules.queue_wanted(self.queued) and not games.app_is_open()
+            self.companion.step(wanted)
+            self.tail.step(Context(self.settings, self.settings.data_dir), self.rules)
+        except Exception:  # noqa: BLE001 - the games are watched whatever the library says
+            log.exception("library: a look failed")
 
     def games_running(self) -> bool:
         return any(not self.adapters[a].always for a in self.active)
@@ -272,6 +297,7 @@ class Watcher:
         for runner in self.active.values():
             runner.stop()
         self.active.clear()
+        self.companion.stop()
         from .live import hub
 
         hub.stop()

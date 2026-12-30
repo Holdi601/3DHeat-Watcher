@@ -63,7 +63,7 @@ class Model:
         self.levels = paths.levels_dir()
         self.found = game_folders(self.spec)
         self.checks = standard_checks(self.spec, self.found, self.levels)
-        self.status = [game_status(g, self.found.get(g.key), self.levels, self.spec.id)
+        self.status = [game_status(g, self.found.get(g.key), self.levels, self.spec.id, self.spec.version)
                        for g in self.spec.games if g.maps is not None or g.contents is not None]
 
     def problems(self) -> list:
@@ -223,6 +223,9 @@ class App:
         self.theme = Theme(root, str(self.settings.get("theme", "system")))
         self.app_cmd = find_app()
         self.page = "setup" if self._blocked() or not (spec.has_maps() or spec.has_content() or spec.tasks) else "choose"
+        ask = next((p for p in spec.pages if p.first is not None and p.first()), None)
+        if ask is not None:
+            self.page = f"own:{ask.id}"
         self.tab = tk.StringVar(value="maps" if spec.has_maps() or spec.has_content() else "tasks")
         self.filter = tk.StringVar(value="todo")
         self.search = tk.StringVar()
@@ -411,6 +414,17 @@ class App:
                 w.bind("<Button-1>", lambda e, i=i: self._step_click(i))
             self.step_rows.append((row, mark, lab))
 
+        # the tool's own pages
+        self.page_rows = {}
+        for i, p in enumerate(self.spec.pages):
+            row = self.frame(rail, "panel", cursor="hand2")
+            row.pack(fill="x", padx=px(10), pady=(px(12) if i == 0 else 1, 1))
+            lab = self.tk.Label(row, text=p.label, bd=0, anchor="w", font=t.font(10), padx=px(10), pady=px(7))
+            lab.pack(side="left", fill="x", expand=True)
+            for w in (row, lab):
+                w.bind("<Button-1>", lambda e, id=p.id: self.show(f"own:{id}"))
+            self.page_rows[p.id] = (row, lab)
+
         # what was found
         self.label(rail, "STATUS", size=8, weight="bold", fg="faint", bg="panel").pack(anchor="w", padx=px(20), pady=(px(18), px(4)))
         self.status_box = self.frame(rail, "panel")
@@ -462,7 +476,7 @@ class App:
         for key, fill, line in (("done", c["accent"], None), ("cur", c["accent_fill"], c["accent"]),
                                 ("todo", c["panel"], c["line_strong"])):
             t.rimg(f"rail.{key}", d, d, d / 2, fill, c["panel"], line, bw=max(1.5, t.px(1.5)))
-        enabled = set() if self.proc is not None else {0, 1} | ({3} if self.run.get("ended") else set())
+        enabled = {2} if self.proc is not None else {0, 1} | ({3} if self.run.get("ended") else set())
         labels = self._step_labels()
         for i, (row, mark, lab) in enumerate(self.step_rows):
             done, cur = i < idx, i == idx
@@ -484,9 +498,9 @@ class App:
         return ("Find the game" if self.spec.games else "Check", "Choose", third, "Done")
 
     def _step_click(self, i: int) -> None:
-        if self.proc is not None:
-            return
         page = ("setup", "choose", "run", "done")[i]
+        if self.proc is not None and page != "run":
+            return
         if page == "done" and not self.run.get("ended") or page == "run" and not self.run:
             return
         self.show(page)
@@ -506,12 +520,20 @@ class App:
         self.primary = None
         self.bar = None
         self.log_text = None
-        self._paint_steps(("setup", "choose", "run", "done").index(page))
+        own = page[4:] if page.startswith("own:") else None
+        self._paint_steps(-1 if own else ("setup", "choose", "run", "done").index(page))
+        for id, (row, lab) in self.page_rows.items():
+            bg = self.c("accent_fill" if id == own else "panel")
+            row.config(bg=bg)
+            lab.config(bg=bg, fg=self.c("text" if id == own else "dim"), font=self.theme.font(10, "bold" if id == own else "normal"))
         try:
             self._rail_status()
         except Exception:
             pass
-        getattr(self, f"page_{page}")()
+        if own:
+            next(p for p in self.spec.pages if p.id == own).draw(self)
+        else:
+            getattr(self, f"page_{page}")()
 
     def autowrap(self, lab, parent=None, margin: int = 0):
         """A label whose text wraps at its container's width less `margin`, with the window. The container's
@@ -1773,7 +1795,7 @@ class App:
     def exercise(self) -> None:
         """Draw every page and dialog once with made-up progress (`--gui-selftest`); runs nothing."""
         root = self.root
-        for page in ("setup", "choose"):
+        for page in ("setup", "choose", *(f"own:{p.id}" for p in self.spec.pages)):
             self.show(page)
             root.update_idletasks()
         if (self.spec.has_maps() or self.spec.has_content()) and self.spec.tasks:

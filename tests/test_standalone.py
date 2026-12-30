@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import struct
 import tarfile
 import time
 import zipfile
@@ -30,6 +31,7 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "appdata"))
     monkeypatch.setenv("HEAT3D_LEVELS", str(tmp_path / "levels"))
+    monkeypatch.delenv("HEAT3D_DATA_DIR", raising=False)
     monkeypatch.setenv("HEAT3D_NO_UPDATE", "1")
     monkeypatch.delenv("HEAT3D_AUTO_UPDATE", raising=False)
     app_update.AUTO_THIS_RUN = False
@@ -44,7 +46,7 @@ def fake_spec(game: Path):
     def extract(root: Path, m, out: Path, log):
         dest = out / m.id / f"{m.id}.glb"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(m.sources[0].read_bytes())
+        dest.write_bytes(glb(m.sources[0].read_bytes()))
         log(f"ok {dest}")
         return [dest]
 
@@ -54,6 +56,14 @@ def fake_spec(game: Path):
                    build=lambda root: (root / "build.txt").read_text().strip())
     return S.Spec("heat3d-fake", "Fake", "Holdi601/3DHeat-Fake", "1.0.0", tools={}, default_tool="",
                   games=[g], module="x")
+
+
+def glb(payload: bytes) -> bytes:
+    """A whole glTF 2.0 binary carrying `payload` (an extract's .glb output; the app refuses broken ones)."""
+    js = b'{"asset":{"version":"2.0"}}' + b" " * 1
+    b = payload + b"\0" * (-len(payload) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(b), 0x004E4942) + b
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
 
 
 def age(path: Path, seconds: float) -> None:
@@ -139,6 +149,64 @@ def test_install_that_gains_a_map(tmp_path, capsys):
     assert c["outdated"] == 2 and c["missing"] == 1
 
 
+def test_extract_takes_map_ids_in_any_case(tmp_path, capsys):
+    # A map id as the levels folder spells it (`MP_Alps.glb`) or lower case is the same map; an id that names
+    # nothing is said, not a silent "nothing to extract".
+    game = make_game(tmp_path, maps=("MP_Alps", "bravo"))
+    spec = fake_spec(game)
+    code, out = run(spec, "extract", "mp_alps", capsys=capsys)
+    assert code == 0 and "1 extracted" in out
+    assert (tmp_path / "levels" / "fake" / "MP_Alps" / "MP_Alps.glb").is_file()
+    code, out = run(spec, "extract", "BRAVO", "MP_ALPS", capsys=capsys)
+    assert code == 0 and "2 extracted" in out and "no map" not in out
+    code, out = run(spec, "extract", "Charlie", capsys=capsys)
+    assert code == 0 and "no map or content named 'Charlie'" in out and "nothing to extract" in out
+
+
+def test_map_recorded_in_another_case_and_content_output_versions(tmp_path):
+    # A map recorded as `MP_Alps` is the game's `mp_alps` (current, not missing; one record after a new extract);
+    # a content entry with its own later output version is outdated while the maps stay current.
+    S, M = app_spec, app_manifest
+    game = tmp_path / "game"
+    (game / "mp").mkdir(parents=True)
+    src = game / "mp" / "alps.toc"
+    src.write_bytes(b"synthetic level")
+    tab = game / "units.toc"
+    tab.write_bytes(b"synthetic table")
+    levels = tmp_path / "levels"
+    out = levels / "fake"
+    out.mkdir(parents=True)
+    (out / "mp_alps.glb").write_bytes(glb(b"x"))
+    (out / "catalog.json").write_bytes(b"x")
+    g = S.GameSpec("fake", "Fake Game", lambda given: game, subdir="fake",
+                   maps=lambda root: [S.MapSource("mp_alps", "Alps", [src])],
+                   extract=lambda *a: [], existing_outputs=lambda o, m: [o / f"{m.id}.glb"], output_version="0.9.0",
+                   contents=lambda root: [S.MapSource("models", "Models", [tab], kind="models"),
+                                          S.MapSource("catalog", "Catalogue", [tab], kind="catalog")],
+                   extract_content=lambda *a: [], content_output_versions={"models": "0.10.0"})
+
+    def record(man, m, outs, version):
+        man.record(game, m, outs, version, "1", levels)
+        key = next(k for k in man.entries if k.lower().endswith(m.id.lower()))
+        man.entries[key]["extracted_at"] = "2001-01-01T00:00:00Z"
+
+    man = M.Manifest(out, "heat3d-fake")
+    record(man, S.MapSource("MP_Alps", "Alps", [src]), [out / "mp_alps.glb"], "0.9.0")
+    record(man, S.MapSource("models", "m", [tab], kind="models"), [out / "catalog.json"], "0.9.0")
+    record(man, S.MapSource("catalog", "c", [tab], kind="catalog"), [out / "catalog.json"], "0.9.0")
+    man.save()
+    st = M.game_status(g, game, levels, "heat3d-fake")
+    assert [(m.id, m.state) for m in st["_states"]] == [("mp_alps", "current")]
+    assert {c.id: c.state for c in st["_content_states"]} == {"models": "outdated", "catalog": "current"}
+
+    man = M.Manifest(out, "heat3d-fake")
+    record(man, S.MapSource("mp_alps", "Alps", [src]), [out / "mp_alps.glb"], "0.8.0")
+    man.save()
+    assert "MP_Alps" not in M.Manifest(out, "heat3d-fake").entries  # one record per map
+    st = M.game_status(g, game, levels, "heat3d-fake")
+    assert [(m.id, m.state) for m in st["_states"]] == [("mp_alps", "outdated")]
+
+
 def test_untracked_extract_counts_as_outdated(tmp_path, capsys):
     game = tmp_path / "game"
     (game / "maps").mkdir(parents=True)
@@ -146,7 +214,7 @@ def test_untracked_extract_counts_as_outdated(tmp_path, capsys):
     (game / "maps" / "alpha.map").write_bytes(b"a")
     out = tmp_path / "levels" / "fake" / "alpha"
     out.mkdir(parents=True)
-    (out / "alpha.glb").write_bytes(b"old")
+    (out / "alpha.glb").write_bytes(glb(b"old"))
     age(out / "alpha.glb", 3600)  # older than the game file it was made from
     _, text = run(fake_spec(game), "status", "--json", capsys=capsys)
     assert json.loads(text)["games"][0]["maps"][0]["state"] == "outdated"
@@ -159,7 +227,7 @@ def test_untracked_extract_newer_than_its_sources_counts_as_current(tmp_path, ca
     for m in ("alpha", "bravo"):
         age(game / "maps" / f"{m}.map", 7200)
         (out / m).mkdir(parents=True)
-        (out / m / f"{m}.glb").write_bytes(b"old")
+        (out / m / f"{m}.glb").write_bytes(glb(b"old"))
     age(out / "bravo" / "bravo.glb", 9000)  # older than bravo.map: outdated
     spec = fake_spec(game)
     _, text = run(spec, "status", "--json", capsys=capsys)
@@ -172,11 +240,11 @@ def test_untracked_extract_newer_than_its_sources_counts_as_current(tmp_path, ca
     assert not (out / app_manifest.NAME).exists()  # not recorded
     # neither extract --outdated nor the unattended check replaces an untracked current output
     run(spec, "extract", "--outdated", capsys=capsys)
-    assert (out / "alpha" / "alpha.glb").read_bytes() == b"old" and (out / "bravo" / "bravo.glb").read_bytes() == b"bravo" * 4
-    (out / "alpha" / "alpha.glb").write_bytes(b"old")
+    assert (out / "alpha" / "alpha.glb").read_bytes() == glb(b"old") and (out / "bravo" / "bravo.glb").read_bytes() == glb(b"bravo" * 4)
+    (out / "alpha" / "alpha.glb").write_bytes(glb(b"old"))
     _, text = run(spec, "check-new", "--json", "--auto-extract", capsys=capsys)
     assert json.loads(text)["games"][0]["auto_extracted"] == []
-    assert (out / "alpha" / "alpha.glb").read_bytes() == b"old"
+    assert (out / "alpha" / "alpha.glb").read_bytes() == glb(b"old")
 
 
 def test_adopt_hook_decides_untracked_entries(tmp_path, capsys, quiet):
@@ -184,7 +252,7 @@ def test_adopt_hook_decides_untracked_entries(tmp_path, capsys, quiet):
     out = tmp_path / "levels" / "fake"
     for m in ("alpha", "bravo", "charlie", "delta"):
         (out / m).mkdir(parents=True)
-        (out / m / f"{m}.glb").write_bytes(b"old")
+        (out / m / f"{m}.glb").write_bytes(glb(b"old"))
         age(out / m / f"{m}.glb", 3600)  # by the times alone all four would be outdated
     (out / "catalog.json").write_text(json.dumps({"items": []}))
     answers = {"alpha": ("1.0.0", "current"), "bravo": ("0.5.0", "current"), "charlie": ("1.0.0", "changed"),
@@ -547,6 +615,63 @@ def test_check_new_status_file(tmp_path, capsys, quiet):
     assert games[1]["found"] is False
 
 
+def test_items_are_read_again_only_after_a_change(tmp_path, capsys, quiet):
+    game = make_game(tmp_path)
+    spec = content_spec(game)
+    g, reads = spec.games[0], []
+    real = g.catalog_items
+    g.catalog_items = lambda root: (reads.append(1), real(root))[1]
+
+    def look() -> dict:
+        _, out = run(spec, "check-new", "--json", capsys=capsys)
+        return json.loads(out)["games"][0]["items"]
+
+    first = look()
+    assert look() == first and first["new_count"] == 3 and len(reads) == 1  # nothing changed: not read again
+    (game / "catalog" / "items.txt").write_text("vehicle:t1\nvehicle:t2\nvehicle:t3\nweapon:w1")
+    assert look()["new_count"] == 4 and len(reads) == 2  # its files changed
+    (game / "build.txt").write_text("101")
+    look()
+    assert len(reads) == 3  # another build of the game
+    spec.version = "1.0.1"
+    look()
+    assert len(reads) == 4  # another version of the tool may read more
+    # Neither a build nor files to go by: read every time.
+    g.build, g.contents = None, None
+    look(), look()
+    assert len(reads) == 6
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows priorities")
+def test_low_priority_keeps_the_memory():
+    """Low priority without the background mode, which holds a process to 32 MB of memory (page faults without end)."""
+    import subprocess
+    import sys
+
+    code = f"""
+import ctypes, importlib, sys
+from ctypes import wintypes as w
+sys.path.insert(0, {str(ROOT)!r})
+importlib.import_module({PKG + ".app.guard"!r}).lower_priority()
+k = ctypes.windll.kernel32
+k.GetCurrentProcess.restype = w.HANDLE
+k.GetPriorityClass.argtypes = [w.HANDLE]
+class M(ctypes.Structure):
+    _fields_ = [("cb", w.DWORD), ("faults", w.DWORD), *[(n, ctypes.c_size_t) for n in
+                ("peak", "ws", "a", "b", "c", "d", "e", "f")]]
+k.K32GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.POINTER(M), w.DWORD]
+big = bytearray(96 << 20)
+for i in range(0, len(big), 4096):
+    big[i] = 1
+m = M(cb=ctypes.sizeof(M))
+k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb)
+print(k.GetPriorityClass(k.GetCurrentProcess()), m.ws >> 20)
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True).stdout
+    klass, ws = map(int, out.split())
+    assert klass == 0x40 and ws >= 90, out
+
+
 def test_check_new_auto_extract_is_additive_only(tmp_path, capsys, quiet):
     game = make_game(tmp_path, maps=("alpha",))
     spec = content_spec(game)
@@ -559,7 +684,7 @@ def test_check_new_auto_extract_is_additive_only(tmp_path, capsys, quiet):
     (game / "maps" / "charlie.map").write_bytes(b"c")
     old = tmp_path / "levels" / "fake" / "bravo" / "bravo.glb"  # extracted before manifests, older: outdated
     old.parent.mkdir(parents=True)
-    old.write_bytes(b"old")
+    old.write_bytes(glb(b"old"))
     age(old, 3600)
     alpha = tmp_path / "levels" / "fake" / "alpha" / "alpha.glb"
     before = alpha.read_bytes()
@@ -567,7 +692,7 @@ def test_check_new_auto_extract_is_additive_only(tmp_path, capsys, quiet):
     g = json.loads(out)["games"][0]
     assert code == 0 and sorted(g["auto_extracted"]) == ["charlie", "content:catalog"] and g["failed"] == []
     assert g["new_maps"] == [] and sorted(g["replace_maps"]) == ["alpha", "bravo"]
-    assert alpha.read_bytes() == before and old.read_bytes() == b"old"
+    assert alpha.read_bytes() == before and old.read_bytes() == glb(b"old")
     assert (tmp_path / "levels" / "fake" / "charlie" / "charlie.glb").is_file()
     assert g["items"]["new_count"] == 0 and g["auto_extracted_items"]["new_count"] == 3
     assert app_tray.new_content_text(json.loads(out)) == "New maps for Fake Game: 1\nNew items for Fake Game: 3"
@@ -636,17 +761,35 @@ def test_tray_tells_new_content_once(tmp_path):
     assert w.poll() is None  # the same finding is told once
 
 
+def load_build():
+    import importlib.util
+
+    spec_mod = importlib.util.spec_from_file_location("build_standalone", ROOT / "tools" / "build_standalone.py")
+    build = importlib.util.module_from_spec(spec_mod)
+    spec_mod.loader.exec_module(build)
+    return build
+
+
+def test_a_manifest_may_ask_for_a_3dheat_version():
+    from types import SimpleNamespace
+
+    build = load_build()
+    m = {"format": "3dheat-plugin", "version": 1, "programs": [{"id": "heat3d-x", "repo": "a/x"}]}
+    spec = SimpleNamespace(id="heat3d-x", repo="a/x")
+    for ok in ({}, {"app": "1.4"}, {"app": "1.4.0"}):
+        build.check_plugin(m | ok, spec)
+    for bad in ("new", "v1.4.0", ">=1.4", ""):
+        with pytest.raises(AssertionError):
+            build.check_plugin(m | {"app": bad}, spec)
+
+
 def test_plugin_manifest_names_this_tool():
     """`plugin.json` (3DHeat's docs/plugins.md): this tool as its main program, every capability a program of it.
     The archive carries it beside the program (tools/build_standalone.py)."""
     manifest = ROOT / "plugin.json"
     if not manifest.is_file():
         pytest.skip("no plugin.json in this repository")
-    import importlib.util
-
-    spec_mod = importlib.util.spec_from_file_location("build_standalone", ROOT / "tools" / "build_standalone.py")
-    build = importlib.util.module_from_spec(spec_mod)
-    spec_mod.loader.exec_module(build)
+    build = load_build()
     real = importlib.import_module(CFG["spec"]).SPEC
     m = json.loads(manifest.read_text(encoding="utf-8"))
     build.check_plugin(m, real)
@@ -656,3 +799,25 @@ def test_plugin_manifest_names_this_tool():
         exts = {e.lstrip(".") for e in real.replays.extensions}
         pats = {p.split("*.")[-1] for r in m.get("replays", []) for p in r["patterns"]}
         assert exts <= pats, f"plugin.json lists the replay files {sorted(pats)}, the tool reads {sorted(exts)}"
+
+
+
+def test_matches_go_where_the_library_lists_them(tmp_path, monkeypatch):
+    """
+    A converter's "where the matches go" (replays, recorded flights and missions alike) is the library's own folder
+    for its game, `paths.converted_dir`: the user finds what it wrote in the Library without adding a folder.
+    """
+    assert app_paths.converted_dir("g") == tmp_path / "converted" / "g"  # beside HEAT3D_LEVELS (the fixture's)
+    monkeypatch.delenv("HEAT3D_LEVELS")
+    monkeypatch.setenv("HEAT3D_DATA_DIR", str(tmp_path / "data"))
+    assert app_paths.converted_dir("g") == tmp_path / "data" / "converted" / "g"
+    monkeypatch.setenv("HEAT3D_LEVELS", str(tmp_path / "levels"))
+    spec = importlib.import_module(CFG["spec"]).SPEC
+    # A replay reader names its game; a recorder's folder is that of the game its files say (checked by its own tests).
+    games = {spec.replays.game} if spec.replays is not None else set()
+    root = app_paths.converted_dir("x").parent
+    for task in spec.tasks:
+        for i in task.inputs:
+            if i.key == "out" and i.kind == "folder":
+                got = Path(i.default(app_paths.levels_dir()) if callable(i.default) else i.default)
+                assert got.parent == root and (not games or got.name in games), (task.id, got)

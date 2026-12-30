@@ -7,7 +7,7 @@ import json
 import pytest
 
 import heat3d_update as up
-from heat3d_watch import standalone_spec, watcher
+from heat3d_watch import games, standalone_spec, watcher
 from heat3d_watch.app import entry, update
 from heat3d_watch.config import Settings
 
@@ -44,6 +44,7 @@ def _loop(tmp_path, monkeypatch, *, auto: bool):
         update.set_auto("heat3d-watcher", True)
     w = watcher.Watcher.__new__(watcher.Watcher)
     w.settings, w.active, w.adapters, w.last_update_check, w.announced = Settings(data=str(tmp_path / "w")), {}, {}, 0.0, None
+    w.companion = games.Companion()
     w.maybe_update()
     w.last_update_check = 0.0
     w.maybe_update()  # an hour later: the same release is not announced again

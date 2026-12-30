@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .app.spec import Check, Spec, Task
+from .app.spec import Check, Page, Spec, Task
 
 TOOL = "heat3d-watch"
 
@@ -32,6 +32,18 @@ def _checks(found: dict, levels: Path) -> list[Check]:
         Check("replays", "Saved replays converted", True, "on" if s.replays else "off (config --set replays=true)"),
         Check(g["id"], g["label"], g["ok"], g["detail"]),
     ]
+
+
+def _games_page(app) -> None:
+    from . import games_page
+
+    games_page.draw(app)
+
+
+def _unanswered() -> bool:
+    from . import games_page
+
+    return games_page.first()
 
 
 def _apply_source(release) -> str:
@@ -75,6 +87,8 @@ SPEC = Spec(
         Task("ghpc-status", "GHPC recorder: what is installed", [], lambda v, levels: [TOOL, "ghpc", "status"],
              kind="quick", action="Show", output=""),
     ],
+    # Which games are watched, and what becomes of their new replays; first the question where the library should be.
+    pages=[Page("games", "Games and replays", _games_page, first=_unanswered)],
     min_free_gb=1.0,
     notice="Not affiliated with or endorsed by any game's makers or publishers.",
     # Records in the background: an icon by the clock says so and opens, pauses or quits it.

@@ -308,6 +308,12 @@ class Theme:
                          font=self.font(9.5), upperbordercolor=c["line_strong"], lowerbordercolor=c["line_strong"])
             st.map(f"{surface}TCheckbutton", background=[("active", sbg)], foreground=[("active", c["text"])],
                    indicatorbackground=[("selected", c["panel2"]), ("active", c["hover"])])
+            st.configure(f"{surface}TRadiobutton", background=sbg, foreground=c["dim"], indicatorbackground=c["panel2"],
+                         indicatorforeground=c["accent"], indicatormargin=(0, 0, px(6), 0), bordercolor=c["line_strong"],
+                         font=self.font(9.5), upperbordercolor=c["line_strong"], lowerbordercolor=c["line_strong"])
+            st.map(f"{surface}TRadiobutton", background=[("active", sbg)],
+                   foreground=[("disabled", c["faint"]), ("active", c["text"])],
+                   indicatorbackground=[("selected", c["panel2"]), ("active", c["hover"])])
 
         # the map list
         st.configure("Treeview", background=c["panel"], fieldbackground=c["panel"], foreground=c["text"],

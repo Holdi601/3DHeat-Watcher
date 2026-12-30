@@ -217,10 +217,20 @@ class ReplayAdapter(Adapter):
     _queue: "queue.Queue[Path]" = field(default_factory=queue.Queue)
     _worker: threading.Thread | None = None
     _halt: threading.Event = field(default_factory=threading.Event)
+    _rules: object = None
 
     def folders(self, ctx: Context) -> list[Path]:
         """Where this game saves replays, plus the folders the settings add."""
-        return [Path(p) for p in ctx.settings.replay_folders.get(self.id, [])]
+        own = [Path(p) for p in ctx.settings.replay_folders.get(self.id, [])]
+        return own + [Path(p) for p in self._rule()["folders"] if Path(p) not in own]
+
+    def _rule(self) -> dict:
+        """The user's rule for this game, as it is now (`..games`)."""
+        from .. import games
+
+        if self._rules is None:
+            self._rules = games.Rules()
+        return self._rules.rule(games.game_of(self))
 
     def convert(self, path: Path, ctx: Context) -> None:
         """Turn one replay into a session. Runs in the worker thread."""
@@ -259,6 +269,8 @@ class ReplayAdapter(Adapter):
 
     def poll(self, ctx: Context) -> None:
         now = time.time()
+        # Converting was switched on then: what the game wrote before is not new.
+        since = (self._rule()["since"] or 0) / 1000
         for f in self._files(ctx):
             key = str(f)
             try:
@@ -266,6 +278,10 @@ class ReplayAdapter(Adapter):
             except OSError:
                 continue
             if self._seen.get(key) == [st.st_size, st.st_mtime]:
+                continue
+            if st.st_mtime < since:
+                self._seen[key] = [st.st_size, st.st_mtime]
+                self._save(ctx)
                 continue
             last = self._pending.get(key)
             if last is None or last[0] != st.st_size:
@@ -1312,3 +1328,15 @@ ADAPTERS.append(
         multiplayer=True,
     )
 )
+
+#: What a match's own document says of the player, into the statistics, by adapter: used for a replay
+#: converted here and for one the 3DHeat app's queue converted (`..games`).
+RECORD = {
+    "cs2-demos": lambda session, match: record_match(session, match, signed_in_steam_ids()),
+    "dota-replays": lambda session, match: record_dota_match(session, match, signed_in_steam_ids()),
+    "deadlock-demos": lambda session, match: record_deadlock_match(session, match, signed_in_steam_ids()),
+    "warthunder-replays": record_wt_match,
+    "wot-replays": record_wargaming_match,
+    "wows-replays": record_wargaming_match,
+    "squad-demos": record_squad_match,
+}

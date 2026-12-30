@@ -16,4 +16,6 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("HEAT3D_NO_UPDATE", "1")
     monkeypatch.setenv("HEAT3D_NO_TOAST", "1")
     monkeypatch.setenv("HEAT3D_WATCH_HOME", str(tmp_path / "home"))
+    # The library's settings are the 3DHeat app's: never this machine's own.
+    monkeypatch.setenv("HEAT3D_DATA_DIR", str(tmp_path / "3dheat"))
     yield

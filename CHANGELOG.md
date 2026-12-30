@@ -6,6 +6,15 @@
   for the whole length, with their kills? The answer, `good` or `incomplete` with the reason, is in the
   table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
   (https://github.com/Holdi601/3DHeat/blob/main/docs/converters.md#the-verdict).
+- **Games and replays**, a page of the window: every game with its own switches - watch it or not, turn new
+  replays into matches right away or not, and what becomes of the original afterwards (it stays, moves into
+  the library, or goes to the recycle bin) - over one default. The 3DHeat app shows and changes the same
+  settings. The first start asks where your library should be.
+- With the 3DHeat app installed, its Library turns the new replays of Counter-Strike 2, Dota 2, Deadlock, War
+  Thunder, World of Tanks, World of Warships and Squad into matches in your library, also while the app is closed (the
+  watcher starts it without a window); the player's statistics are kept as before. Without the app the watcher
+  converts them into its sessions folder as it did, and never moves or deletes an original.
+- The extractors' levels and matches folders follow the library's folder.
 
 ## 1.5.0
 

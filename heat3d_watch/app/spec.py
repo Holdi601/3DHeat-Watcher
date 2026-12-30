@@ -109,6 +109,9 @@ class GameSpec:
     adopt: Callable[[Path, MapSource, Path], tuple[str, str] | None] | None = None
     #: Maps extracted by an extractor older than this are `outdated` (bump when the output changes).
     output_version: str = "0"
+    #: Per content id ("models", "catalog"): a later output version for that content alone (its format changed
+    #: while the maps' did not); the higher of the two applies.
+    content_output_versions: dict[str, str] = field(default_factory=dict)
     #: Platforms the game exists on (and this tool runs on).
     platforms: tuple[str, ...] = ("windows-x64",)
     #: Non-map content of the install (catalogue, models, gadgets ...): MapSources with kind != "map".
@@ -121,6 +124,18 @@ class GameSpec:
     extracted_items: Callable[[Path], dict[str, list[str]]] | None = None
     #: Where the game's running exe lives, for the "game is running" guard (default: anywhere under the install).
     running: Callable[[Path], bool] | None = None
+
+
+@dataclass
+class Page:
+    """A page of the tool's own beside the steps, opened from the rail (e.g. what becomes of new replays)."""
+
+    id: str
+    label: str
+    #: Draws the page into the window's body: `draw(app)`, with the app's helpers (heading, card, button, ...).
+    draw: Callable[[object], None]
+    #: The window starts with this page while this says so (a first question).
+    first: Callable[[], bool] | None = None
 
 
 @dataclass
@@ -145,6 +160,8 @@ class Spec:
     notice: str = ""
     #: Replay readers: `<id> convert` / `<id> info` (see Replays).
     replays: Replays | None = None
+    #: Pages of the tool's own, listed on the rail.
+    pages: list[Page] = field(default_factory=list)
     #: A tool that records in the background: a tray icon while it records (status, Open, Pause, Quit; app/tray.py).
     tray: bool = False
 

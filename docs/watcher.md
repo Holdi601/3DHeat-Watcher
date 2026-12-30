@@ -51,6 +51,19 @@ A session folder per sitting (`%LOCALAPPDATA%\3DHeat\Watcher\sessions\<game>\...
 
 And `watcher.sqlite` (`sessions`, `events`, `stats`) with every session's numbers.
 
+## Each game's own switches
+
+The window's page **Games and replays** has a row for every game: watch it or not, turn its new replays into
+matches right away or not, what becomes of the original replay afterwards, and the folders to look in. A game
+does what the default on top says until you change it there; **Back to the default** takes that back. A game
+switched off is not recorded and not converted; what is there already stays as it is.
+
+The 3DHeat app's Library shows the same settings, and with the app on this computer it is its queue that turns
+replays into matches, also while the app is closed: the watcher then starts it without a window and at low
+priority. Originals are moved or deleted by that queue only, after it has checked the match; without the app
+they always stay. How that works, and when an original may go, is in
+[The Library](https://github.com/Holdi601/3DHeat/blob/main/docs/library.md#new-replays-by-themselves).
+
 ## NVIDIA highlights
 
 Games that support NVIDIA Highlights tell the NVIDIA App only *that* a moment
