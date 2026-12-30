@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - **Copies of replays a game deletes by itself:** World of Warships keeps its newest 30 replays, Rainbow Six Siege 12
   matches, War Thunder and World of Tanks replace older ones too. With the new switch (off at first; on the page
@@ -8,9 +8,6 @@
   library's Originals folder. The game's own file is never touched, and no battle is kept twice.
 - The question where your library should be says why it suggests a drive (it has the most room), and when the drive
   of the folders you already have is nearly full; then the new folder is ticked.
-
-## 1.6.0
-
 - Every session's table checks itself: are the units there, inside the map, moving at a plausible speed,
   for the whole length, with their kills? The answer, `good` or `incomplete` with the reason, is in the
   table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
