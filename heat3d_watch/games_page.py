@@ -379,7 +379,7 @@ class Games(View):
 
         app, px = self.app, self.app.theme.px
         rule = self.rules.rule(g["id"])
-        own = any(k in ((self.rules.all().get("replays") or {}).get("games") or {}).get(g["id"], {}) for k in ("watch", "convert", "after", "output"))
+        own = rule["own"]
         is_open = self.open_row == g["id"]
         card = app.card(self.list, pad=10)
         card.pack(fill="x", pady=(0, px(4)), padx=(0, px(8)))

@@ -6,6 +6,9 @@
       { "now": 200, "patch": { "default": { "convert": true, "after": "move" } }, "rules": { "a": { "convert": true, "after": "move", "own": false, "since": 200 } } },
       { "now": 300, "patch": { "games": { "a": { "convert": false } } }, "rules": { "a": { "convert": false, "after": "move", "own": true }, "b": { "convert": true, "own": false, "since": 200 } } }
     ] },
+    { "name": "a folder more to look in is no rule of its own", "steps": [
+      { "now": 100, "patch": { "games": { "a": { "folders": ["X:/replays"] } } }, "rules": { "a": { "watch": true, "convert": false, "own": false } } }
+    ] },
     { "name": "the default changes and a game with its own words stays", "steps": [
       { "now": 100, "patch": { "games": { "a": { "convert": true, "after": "keep" } } }, "rules": { "a": { "convert": true, "since": 100, "own": true }, "b": { "convert": false } } },
       { "now": 200, "patch": { "default": { "convert": true, "after": "move" } }, "rules": { "a": { "convert": true, "after": "keep", "since": 100 }, "b": { "convert": true, "after": "move", "since": 200 } } },

@@ -25,7 +25,7 @@ from pathlib import Path
 from . import paths
 
 KEEP, MOVE, DELETE = "keep", "move", "delete"
-OWN = ("watch", "convert", "after", "folders", "output")
+OWN = ("watch", "convert", "after", "output")
 
 # A game's folder in the library's own folder, by its id (the plugins' names; the app's tests compare them).
 GAME_FOLDERS = {
