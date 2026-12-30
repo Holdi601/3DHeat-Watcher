@@ -9,6 +9,8 @@ import json
 import os
 import re
 import struct
+import subprocess
+import sys
 import tarfile
 import time
 import zipfile
@@ -356,6 +358,50 @@ def test_unpack_refuses_escapes(tmp_path):
         U.unpack(t.getvalue(), "a.tar.gz", tmp_path / "t", "tool")
 
 
+def test_an_update_into_a_folder_it_may_not_write_is_said(tmp_path, monkeypatch):
+    U = app_update
+    name = U.asset_name("tool", "9.0.0")
+    monkeypatch.setattr(U, "frozen", lambda: True)
+    monkeypatch.setattr(U, "managed", lambda: False)
+    monkeypatch.setattr(U, "install_dir", lambda: tmp_path / "tool")
+    monkeypatch.setattr(U, "_get", lambda url, **k: b"blob" if url == "blob" else f"{hashlib.sha256(b'blob').hexdigest()}  {name}".encode())
+
+    def refused(*a):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(U, "unpack", refused)
+    release = U.Release("9.0.0", "v9.0.0", "", "", assets={name: {"url": "blob"}, "SHA256SUMS": {"url": "sums"}})
+    with pytest.raises(RuntimeError, match="Permission denied"):
+        U.apply(U.Target("x/y", "tool", "Tool", "1.0.0"), release, log=lambda s: None)
+
+
+@pytest.mark.parametrize("name", ["plain", "J\u00fcrgen 100% & Co"])
+def test_an_update_swaps_the_folder_and_keeps_what_is_the_users(tmp_path, name):
+    """Started from its own folder, as a double click does, while the program still runs; with matches written beside it."""
+    here, staging = tmp_path / name / "heat3d-x", tmp_path / name / ".heat3d-x-new"
+    new = staging / "heat3d-x"
+    for d, v in ((here, "1"), (new, "2")):
+        (d / "_internal").mkdir(parents=True)
+        (d / "_internal" / "version").write_text(v)
+    (here / "_internal" / "gone").write_text("only the old version had it")
+    (here / "Matches").mkdir()
+    (here / "Matches" / "z\u00fcrich.3dheat").write_text("mine")
+    (here / "J\u00f6rg.dem").write_text("mine too")
+    code = (f"import sys, time; sys.path.insert(0, {str(ROOT)!r})\n"
+            f"from pathlib import Path; from {app_update.__name__} import _swap\n"
+            f"held = open({str(here / '_internal' / 'version')!r})\n"
+            f"_swap(Path({str(here)!r}), Path({str(new)!r}), Path({str(staging)!r}), None, [])\n"
+            "time.sleep(1)")
+    subprocess.run([sys.executable, "-c", code], cwd=here, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    until = time.time() + 30
+    while time.time() < until and (staging.exists() or len(list((tmp_path / name).iterdir())) > 1):
+        time.sleep(0.2)
+    assert [p.name for p in (tmp_path / name).iterdir()] == ["heat3d-x"]
+    assert (here / "_internal" / "version").read_text() == "2" and not (here / "_internal" / "gone").exists()
+    assert (here / "Matches" / "z\u00fcrich.3dheat").read_text() == "mine"
+    assert (here / "J\u00f6rg.dem").read_text() == "mine too"
+
+
 def test_update_asks_unless_auto(tmp_path, monkeypatch, capsys):
     U = app_update
     t = U.Target("Holdi601/3DHeat-Fake", "heat3d-fake", "Fake", "1.0.0", apply_source=lambda r: "applied")
@@ -645,8 +691,6 @@ def test_items_are_read_again_only_after_a_change(tmp_path, capsys, quiet):
 @pytest.mark.skipif(os.name != "nt", reason="Windows priorities")
 def test_low_priority_keeps_the_memory():
     """Low priority without the background mode, which holds a process to 32 MB of memory (page faults without end)."""
-    import subprocess
-    import sys
 
     code = f"""
 import ctypes, importlib, sys

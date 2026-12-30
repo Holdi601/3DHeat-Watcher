@@ -162,8 +162,7 @@ def test_a_copy_that_breaks_off_leaves_nothing(world, tmp_path, monkeypatch):
     c = copies.Copies(tmp_path / "data")
     with monkeypatch.context() as m:
         m.setattr(copies.os, "fsync", lambda fd: (_ for _ in ()).throw(OSError("the drive is gone")))
-        with pytest.raises(OSError):
-            c.look("wows")
+        assert c.look("wows") == 0
     assert names(to) == []
     assert c.look("wows") == 1
 
@@ -188,3 +187,51 @@ def test_the_numbers_and_the_command(world, tmp_path, capsys):
     assert cli.main(["copies", "wows", "--off"]) == 0
     assert not games.Rules().rule("wows")["copy"] and games.Rules().game("wows")["have"]
     assert cli.main(["copies", "chess"]) == 2
+
+
+def test_one_file_that_cannot_be_read_does_not_hold_up_the_others(world, tmp_path, monkeypatch):
+    a, _b, _r6, to = world
+    for k in "123":
+        put(a / f"{k}.wowsreplay", f"battle {k}")
+    real = copies.digest
+
+    def digest(p: Path) -> str:
+        if p.name == "1.wowsreplay":
+            raise PermissionError(13, "not allowed", str(p))
+        return real(p)
+
+    monkeypatch.setattr(copies, "digest", digest)
+    c = copies.Copies(tmp_path / "data")
+    assert c.look("wows") == 2
+    assert names(to) == ["World of Warships/2.wowsreplay", "World of Warships/3.wowsreplay"]
+    monkeypatch.setattr(copies, "digest", real)  # it can be read again: made up for
+    assert c.look("wows") == 1
+
+
+def test_a_file_that_got_there_meanwhile_is_not_written_over(world, tmp_path, monkeypatch):
+    a, _b, _r6, to = world
+    put(a / "one.wowsreplay", "battle 1")
+    dest = to / "World of Warships" / "one.wowsreplay"
+    fsync = os.fsync
+
+    def slow(fd):
+        put(dest, "an original the app just moved in")
+        put(dest.with_name("one.wowsreplay.part"), "what the app copies")
+        return fsync(fd)
+
+    c = copies.Copies(tmp_path / "data")
+    with monkeypatch.context() as m:
+        m.setattr(copies.os, "fsync", slow)
+        assert c.look("wows") == 0
+    assert dest.read_text() == "an original the app just moved in"
+    assert dest.with_name("one.wowsreplay.part").read_text() == "what the app copies"
+    assert c.look("wows") == 1
+    assert dest.read_text() == "an original the app just moved in"
+    assert len(names(to)) == 3 and any(p.read_text() == "battle 1" for p in dest.parent.iterdir())
+
+
+def test_the_game_s_own_folder_does_not_count_as_a_copy(world, tmp_path):
+    a, _b, _r6, to = world
+    put(a / "one.wowsreplay", "battle 1")
+    assert copies.Copies(tmp_path / "data").look("wows", have=[a]) == 1
+    assert names(to) == ["World of Warships/one.wowsreplay"]

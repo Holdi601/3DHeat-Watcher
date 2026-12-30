@@ -98,6 +98,10 @@ SOURCES: dict[str, Source] = {
 
 
 def _same(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)  # also through a link or another spelling of the path
+    except OSError:
+        pass
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
@@ -188,6 +192,7 @@ class Copies:
         self.thread: threading.Thread | None = None
         self.last = 0.0
         self.said: set[str] = set()
+        self.failed: set[str] = set()
         #: file with copies -> (size, mtime, digest), so each is read once.
         self._digests: dict[str, tuple[int, float, str]] = {}
 
@@ -265,7 +270,16 @@ class Copies:
                     was = self.still[key] = (st.st_size, st.st_mtime, now if was else min(now, st.st_mtime))
                 if now - was[2] < quiet or being_written(f):
                     continue
-                if self._one(f, st, d, to, src, have):
+                try:
+                    copied = self._one(f, st, d, to, src, have)
+                except OSError as e:
+                    # Gone, held or not to be read just now: tried again at the next look; the others go on.
+                    if key not in self.failed:
+                        self.failed.add(key)
+                        log.warning("copies: %s is not copied yet: %s", f.name, e)
+                    continue
+                self.failed.discard(key)
+                if copied:
                     n += 1
                 elif key in self.said:
                     return n  # no room: said, and tried again later
@@ -281,8 +295,8 @@ class Copies:
             log.info("copies: %d replay file(s) of %s kept in %s", n, game, to)
         return n
 
-    def _kept(self, digest_: str, size: int, folders: list[Path], src: Source) -> bool:
-        """The same content lies in one of the folders."""
+    def _kept(self, f0: Path, digest_: str, size: int, folders: list[Path], src: Source) -> bool:
+        """The same content lies in one of the folders, as a file of its own."""
         for d in folders:
             for f in files_in(d, src, deep=True):
                 try:
@@ -292,7 +306,7 @@ class Copies:
                     k = self._digests.get(str(f))
                     if k is None or k[:2] != (st.st_size, st.st_mtime):
                         k = self._digests[str(f)] = (st.st_size, st.st_mtime, digest(f))
-                    if k[2] == digest_:
+                    if k[2] == digest_ and not _same(f, f0):
                         return True
                 except OSError:
                     continue
@@ -301,7 +315,8 @@ class Copies:
     def _one(self, f: Path, st: os.stat_result, root: Path, to: Path, src: Source, have: list[Path]) -> bool:
         """One file copied and compared; False when it is kept already, or there is no room (`said`)."""
         sum_ = digest(f)
-        if self._kept(sum_, st.st_size, [to, *have], src):
+        if self._kept(f, sum_, st.st_size, [to, *have], src):
+            self.said.discard(str(f))
             return False
         dest = to / f.relative_to(root)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -312,7 +327,7 @@ class Copies:
             return False
         self.said.discard(str(f))
         dest = free_name(dest, st.st_mtime, any(fnmatch(f.name.lower(), x) for x in src.same_name))
-        part = dest.with_name(dest.name + ".part")
+        part = dest.with_name(dest.name + ".copy.part")  # a name of its own: the app copies to `<name>.part`
         try:
             h = hashlib.sha256()
             with open_shared(f) as a, open(part, "wb") as b:
@@ -326,10 +341,24 @@ class Copies:
             if h.hexdigest() != sum_ or digest(part) != sum_ or (now.st_size, now.st_mtime) != (st.st_size, st.st_mtime):
                 raise OSError(f"{f.name} changed while it was copied")
             os.utime(part, (st.st_mtime, st.st_mtime))
-            os.replace(part, dest)
+            _take(part, dest)
         finally:
             part.unlink(missing_ok=True)
         return True
+
+
+def _take(part: Path, dest: Path) -> None:
+    """Gives a copy its name, never over a file that got there meanwhile (the app may just have moved an original in)."""
+    if os.name != "nt":  # Windows refuses it by itself
+        try:
+            os.link(part, dest)
+            return
+        except FileExistsError:
+            raise
+        except OSError:  # a drive without hard links
+            if dest.exists():
+                raise FileExistsError(str(dest)) from None
+    os.rename(part, dest)
 
 
 def free_name(p: Path, mtime: float, timed: bool) -> Path:

@@ -301,43 +301,72 @@ def apply(target: Target, release: Release, *, restart_args: list[str] | None = 
     here = install_dir()
     staging = here.parent / f".{target.tool_id}-{release.version}-new"
     shutil.rmtree(staging, ignore_errors=True)
-    new = unpack(blob, name, staging, target.tool_id)
+    try:
+        new = unpack(blob, name, staging, target.tool_id)
+    except OSError as e:  # a folder this account may not write to, a full drive
+        shutil.rmtree(staging, ignore_errors=True)
+        raise RuntimeError(f"{here.parent}: {e.strerror or e}") from e
     exe = new / (target.tool_id + (".exe" if os.name == "nt" else ""))
     if not exe.is_file():
         shutil.rmtree(staging, ignore_errors=True)
         raise RuntimeError("the archive holds no executable")
-    _swap(here, new, staging, exe if restart_args is not None else None, restart_args or [])
+    try:
+        _swap(here, new, staging, exe if restart_args is not None else None, restart_args or [])
+    except OSError as e:
+        raise RuntimeError(f"{here}: {e.strerror or e}") from e
     return f"updated to {release.version}"
 
 
 def _swap(here: Path, new: Path, staging: Path, restart: Path | None, args: list[str]) -> None:
+    """The new version's folder in the place of the old one. What else lies in it (matches written beside the program) stays."""
     old = here.parent / f".{here.name}-old-{int(time.time())}"
     if os.name != "nt":
         os.replace(here, old)  # a running program's files may be renamed on POSIX
-        os.replace(new, here)
+        try:
+            os.replace(new, here)
+        except OSError:
+            os.replace(old, here)
+            raise
+        for f in list(old.iterdir()):
+            if not os.path.lexists(here / f.name):
+                os.replace(f, here / f.name)
         shutil.rmtree(old, ignore_errors=True)
         shutil.rmtree(staging, ignore_errors=True)
         if restart is not None:
             os.execv(str(here / restart.name), [str(here / restart.name), *args])
         return
-    # Windows keeps the running program's files locked: a small script waits for this process to end.
+
+    # Windows keeps the running program's files locked: a small script takes the folder once this process has ended.
+    def q(v) -> str:
+        return '"' + str(v).replace("%", "%%") + '"'
+
     script = Path(tempfile.gettempdir()) / f"heat3d-swap-{os.getpid()}.cmd"
-    quoted = " ".join(f'"{a}"' for a in args)
     lines = [
         "@echo off",
+        r"%SystemRoot%\System32\chcp.com 65001 >NUL",
+        "set n=0",
         ":wait",
-        f'tasklist /FI "PID eq {os.getpid()}" 2>NUL | find "{os.getpid()}" >NUL && (timeout /t 1 /nobreak >NUL & goto wait)',
-        f'move "{here}" "{old}" >NUL || goto end',
-        f'move "{new}" "{here}" >NUL || (move "{old}" "{here}" >NUL & goto end)',
-        f'rmdir /s /q "{old}"',
-        f'rmdir /s /q "{staging}"',
+        f"move {q(here)} {q(old)} >NUL 2>&1 && goto moved",
+        "set /a n+=1",
+        "if %n% geq 120 goto end",
+        r"%SystemRoot%\System32\ping.exe -n 2 127.0.0.1 >NUL",
+        "goto wait",
+        ":moved",
+        f"move {q(new)} {q(here)} >NUL 2>&1 || (move {q(old)} {q(here)} >NUL 2>&1 & goto end)",
+        # Only what the new version brings itself goes with the old one; the rest was the user's.
+        f"""for /f "delims=" %%F in ('dir /b /a {q(old)}') do if exist {q(here)[:-1]}\\%%F" (rmdir /s /q {q(old)[:-1]}\\%%F" 2>NUL & del /f /q /a {q(old)[:-1]}\\%%F" 2>NUL) else move {q(old)[:-1]}\\%%F" {q(here)} >NUL 2>&1""",
+        f"rmdir {q(old)} 2>NUL",
+        ":end",
+        f"rmdir /s /q {q(staging)} 2>NUL",
     ]
     if restart is not None:
-        lines.append(f'start "" "{here / restart.name}" {quoted}')
-    lines += [":end", '(goto) 2>nul & del "%~f0"']
-    script.write_text("\r\n".join(lines) + "\r\n", encoding="ascii", errors="replace")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-    subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags, close_fds=True)
+        lines.append(f'start "" /D {q(os.getcwd())} {q(here / restart.name)} {" ".join(q(a) for a in args)}')
+    lines.append('(goto) 2>nul & del "%~f0"')
+    script.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8", newline="")
+    # A console of its own that nobody sees (without one its programs would each open a window), and not in the
+    # program's folder, which could not be moved then.
+    subprocess.Popen([os.environ.get("COMSPEC") or "cmd", "/c", str(script)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True,
+                     cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ----------------------------------------------------------------- the CLI

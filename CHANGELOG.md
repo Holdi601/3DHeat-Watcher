@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The program's own update on Windows works again: started from its own folder, or below a folder with a letter like
+  `ü` in its name, the new version was fetched but never put in place, and the program did not start again. What you
+  keep in the program's folder (matches written beside it) stays there. A folder the update may not write to is said,
+  and the program goes on.
+- Replay copies: a replay that cannot be read just now is tried again later and does not hold up the others; a copy
+  is never written over a file that got its name meanwhile; and the game's own folder, named as a folder with copies,
+  does not count as one.
+
 ## 1.6.0
 
 - **Copies of replays a game deletes by itself:** World of Warships keeps its newest 30 replays, Rainbow Six Siege 12
