@@ -246,6 +246,26 @@ def test_the_answer_and_the_words(folder, tmp_path):
     assert library.rule(library.read()["replays"], "cs2")["after"] == "keep"
 
 
+def test_a_game_without_its_converter_says_so(folder, monkeypatch):
+    """Without the app and without a converter nothing is converted, and the page must not say it is."""
+    from heat3d_watch import games_page as page
+
+    adapters = list(load().values())
+    lacks = {"wows-replays", "cs2-demos"}
+    for a in adapters:
+        monkeypatch.setattr(type(a), "missing", lambda self: "not installed" if self.id in lacks else None)
+    library.change({"setupDone": True, "replays": {"default": {"convert": True}}})
+    rule = library.rule(library.read()["replays"], "wows")
+    said = {g["id"]: page.words(rule, g["files"], g["ready"]) for g in games.rows(adapters)}
+    assert said["wows"] == said["cs2"] == "converter not installed, new replays are not converted"
+    assert said["wot"] == "new replays converted, originals stay" and said["iracing"] == "recorded while you play"
+    assert set(page.CONVERTERS) == {games.game_of(a) for a in adapters if a.id in games.QUEUED}, "each says where to get it"
+    say(folder)  # the app has Counter-Strike's
+    assert {g["id"]: g["ready"] for g in games.rows(adapters)}["cs2"]
+    say(folder, installed=False)
+    assert not {g["id"]: g["ready"] for g in games.rows(adapters)}["cs2"]
+
+
 def test_a_nearly_full_drive_and_the_one_with_room(folder, tmp_path, monkeypatch):
     from collections import namedtuple
 
@@ -288,7 +308,7 @@ def test_keeping_the_old_folders(folder):
     assert s["setupDone"] and "root" not in s and not library.rule(s["replays"], "cs2")["convert"]
 
 
-def test_the_page_draws_and_follows_the_other_window(folder, tmp_path):
+def test_the_page_draws_and_follows_the_other_window(folder, tmp_path, monkeypatch):
     tk = pytest.importorskip("tkinter")
     from heat3d_watch import games_page as page
     from heat3d_watch.app import gui, update
@@ -318,5 +338,20 @@ def test_the_page_draws_and_follows_the_other_window(folder, tmp_path):
         app.show("choose")
         app.show("own:games")
         app.toggle_theme()
+        # No app, no converter: the open row says where to get it.
+        (folder / "app.json").unlink()
+        for a in load().values():
+            monkeypatch.setattr(type(a), "missing", lambda self: "not installed")
+        v = app.own_view
+        v.open_row = "wows"
+        v.redraw()
+
+        def texts(w):
+            yield from ([str(w.cget("text"))] if "text" in w.keys() else [])
+            for c in w.winfo_children():
+                yield from texts(c)
+
+        shown = list(texts(v.box))
+        assert "https://github.com/Holdi601/3DHeat-Ext-WoWs" in shown and not [t for t in shown if t.startswith("new replays converted")]
     finally:
         root.destroy()

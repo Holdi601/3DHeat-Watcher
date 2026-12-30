@@ -215,11 +215,14 @@ def rows(adapters) -> list[dict]:
     """The rows of the window: the app's list (it counts what waits), with the games only the watcher knows."""
     out = {g["id"]: dict(g) for g in _json(folder() / "games.json").get("games") or [] if g.get("id")}
     own = {game_of(a) for a in adapters if a.id in QUEUED}
+    ready = queue_reads() | {game_of(a) for a in adapters if a.id in QUEUED and a.missing() is None}
     for g in listed(adapters):
         r = out.setdefault(g["id"], {**g, "files": g["id"] in own, "folders": []})
         r["found"] = bool(r.get("found")) or g["found"]
         if g.get("copies"):
             r["copies"] = g["copies"]
+    for g, r in out.items():
+        r["ready"] = g in ready  # a converter for its replays was found, by the app or by the watcher
     return sorted(out.values(), key=lambda r: (not r.get("found"), str(r.get("name", "")).lower()))
 
 

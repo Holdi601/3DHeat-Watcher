@@ -11,6 +11,7 @@ import os
 import shutil
 import string
 import sys
+import webbrowser
 from pathlib import Path
 
 from . import games
@@ -22,6 +23,9 @@ AFTER_SHORT = {"keep": "originals stay", "move": "originals moved to the library
 DELETE_TEXT = ("After a new replay of {name} was converted and checked, the original goes to the recycle bin.\n\n"
                "If a later version of 3DHeat can read more out of a replay, it cannot do that for these matches any more.\n\n"
                "Replays you already have stay. A match that may not be complete keeps its original.")
+#: Where each game's converter is to be had, for a computer without one.
+CONVERTERS = {"cs2": "3DHeat-CS2", "dota2": "3DHeat-Ext-DotaReplay", "deadlock": "3DHeat-Ext-Deadlock", "warthunder": "3DHeat-Ext-WarThunder",
+              "wot": "3DHeat-Ext-WoT", "wows": "3DHeat-Ext-WoWs", "squad": "3DHeat-Ext-Squad"}
 LITTLE = 50 << 30  # as the app
 
 
@@ -135,13 +139,16 @@ def choose(root: str | None, convert: bool) -> None:
 # ---------------------------------------------------------------------- what a row says
 
 
-def words(rule: dict, files: bool) -> str:
+def words(rule: dict, files: bool, ready: bool = True) -> str:
+    """`ready`: a converter for the game was found."""
     if not rule["watch"]:
         return "off"
     if not files:
         return "recorded while you play"
     if not rule["convert"]:
         return "watched, new replays are not converted"
+    if not ready:
+        return "converter not installed, new replays are not converted"
     return "new replays converted, " + AFTER_SHORT[rule["after"]]
 
 
@@ -433,7 +440,7 @@ class Games(View):
         tone = "good" if rule["watch"] and g.get("found") else "faint"
         dot(app.theme, head, app.c(tone), app.c("panel"), 9).pack(side="left", padx=(px(4), px(10)))
         app.label(head, g.get("name") or g["id"], size=10.5, weight="bold", bg="panel").pack(side="left")
-        app.label(head, words(rule, g.get("files", False)), size=9.5, fg="dim", bg="panel").pack(side="left", padx=(px(10), 0))
+        app.label(head, words(rule, g.get("files", False), g.get("ready", True)), size=9.5, fg="dim", bg="panel").pack(side="left", padx=(px(10), 0))
         app.label(head, "▾" if is_open else "▸", size=10, fg="faint", bg="panel").pack(side="right", padx=(px(8), px(2)))
         if own:
             app.label(head, "own settings", size=8.5, fg="accent", bg="panel").pack(side="right", padx=(px(8), 0))
@@ -477,6 +484,11 @@ class Games(View):
             if self.has_app and "converter" in g and not (conv or {}).get("installed"):
                 app.label(box, "The converter for this game is not installed yet: get it in the app, Library, Tools.", size=9.5, fg="warn",
                           bg="panel").pack(anchor="w", pady=(px(6), 0))
+            elif not g.get("ready", True) and id in CONVERTERS:
+                url = f"https://github.com/Holdi601/{CONVERTERS[id]}"
+                app.label(box, "The converter for this game is not installed. Its page says how to get it:", size=9.5, fg="warn",
+                          bg="panel").pack(anchor="w", pady=(px(6), 0))
+                app.link(box, url, lambda: webbrowser.open(url), bg="panel").pack(anchor="w")
             self.folders(box, g, rule)
             self.output(box, g, rule)
         row = app.frame(box, "panel")
