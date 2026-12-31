@@ -28,6 +28,8 @@ import sys
 import time
 from pathlib import Path
 
+from .app.lang import tr
+
 GAME = "Gunner, HEAT, PC!"
 #: The install folder's name in a Steam library (it has had both spellings).
 INSTALL_DIRS = ("Gunner HEAT PC", "Gunner, HEAT, PC!")
@@ -186,17 +188,18 @@ def check_line() -> dict:
     """One line for the standalone app's `--check --json`."""
     st = status()
     if st["install"] is None:
-        return {"id": "ghpc", "label": f"{GAME} recorder", "ok": True, "detail": "the game is not installed here; only needed to record it"}
+        return {"id": "ghpc", "label": tr("{game} recorder", game=GAME), "ok": True, "detail": tr("the game is not installed here; only needed to record it")}
     ml = st["melonloader"] or {}
     if not ml.get("found"):
-        return {"id": "ghpc", "label": f"{GAME} recorder", "ok": False,
-                "detail": f"MelonLoader is not installed in {st['bin']}: install it from {MELONLOADER_URL}, start the game once, then install the recorder"}
+        return {"id": "ghpc", "label": tr("{game} recorder", game=GAME), "ok": False,
+                "detail": tr("MelonLoader is not installed in {folder}: install it from {url}, start the game once, then install the recorder",
+                             folder=st["bin"], url=MELONLOADER_URL)}
     if st["installed"] is None:
-        return {"id": "ghpc", "label": f"{GAME} recorder", "ok": False, "detail": "not installed: `ghpc install` (or the window's Install the GHPC recorder)"}
+        return {"id": "ghpc", "label": tr("{game} recorder", game=GAME), "ok": False, "detail": tr("not installed: `ghpc install` (or the window's Install the GHPC recorder)")}
     if st["bundled"] and not st["current"]:
-        return {"id": "ghpc", "label": f"{GAME} recorder", "ok": False,
-                "detail": f"an update is ready ({st['bundled'].get('version') or 'newer build'}): `ghpc install`"}
-    return {"id": "ghpc", "label": f"{GAME} recorder", "ok": True, "detail": f"installed in {st['installed']['path']}"}
+        return {"id": "ghpc", "label": tr("{game} recorder", game=GAME), "ok": False,
+                "detail": tr("an update is ready ({version}): `ghpc install`", version=st["bundled"].get("version") or tr("newer build"))}
+    return {"id": "ghpc", "label": tr("{game} recorder", game=GAME), "ok": True, "detail": tr("installed in {folder}", folder=st["installed"]["path"])}
 
 
 def plan(st: dict, *, remove: bool = False) -> tuple[list[str], list[str]]:

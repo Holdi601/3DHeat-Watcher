@@ -16,10 +16,12 @@ from pathlib import Path
 
 from . import config, games, held
 from .app import library
+from .app.lang import num, tr
 
 ID = "games"
 AFTER = (("keep", "Leave them there"), ("move", "Move into the library"), ("delete", "Recycle bin"))
-AFTER_SHORT = {"keep": "originals stay", "move": "originals moved to the library", "delete": "originals to the recycle bin"}
+AFTER_SHORT = {"keep": "new replays converted, originals stay", "move": "new replays converted, originals moved to the library",
+               "delete": "new replays converted, originals to the recycle bin"}
 DELETE_TEXT = ("After a new replay of {name} was converted and checked, the original goes to the recycle bin.\n\n"
                "If a later version of 3DHeat can read more out of a replay, it cannot do that for these matches any more.\n\n"
                "Replays you already have stay. A match that may not be complete keeps its original.")
@@ -102,14 +104,15 @@ def about(text: str, suggested: bool = False) -> str:
     free = _free(p)
     if free is None:
         return ""
-    gb = f"{free / (1 << 30):,.0f} GB"
-    out = f"Only {gb} free there. Maps and matches can get large: a bigger drive is better." if free < LITTLE else f"{gb} free there."
+    gb = f"{num(free / (1 << 30))} GB"
+    out = tr("Only {size} free there. Maps and matches can get large: a bigger drive is better." if free < LITTLE else "{size} free there.", size=gb)
     if suggested and free >= LITTLE:
-        out = f"3DHeat suggests drive {p.drive} because it has the most room: {gb} free. (The drive your system is on is left out.)"
+        out = tr("3DHeat suggests drive {drive} because it has the most room: {size} free. (The drive your system is on is left out.)",
+                 drive=p.drive, size=gb)
     if sys.platform == "win32" and p.drive.upper() == os.environ.get("SystemDrive", "C:").upper():
-        out += " This is the drive your system is on. If it gets full, the whole computer slows down."
+        out += tr(" This is the drive your system is on. If it gets full, the whole computer slows down.")
     if text.strip().startswith("\\\\"):
-        out += " This is a network folder. It works, but it must be reachable."
+        out += tr(" This is a network folder. It works, but it must be reachable.")
     return out
 
 
@@ -143,27 +146,27 @@ def choose(root: str | None, convert: bool) -> None:
 def words(rule: dict, files: bool, ready: bool = True) -> str:
     """`ready`: a converter for the game was found."""
     if not rule["watch"]:
-        return "off"
+        return tr("off")
     if not files:
-        return "recorded while you play"
+        return tr("recorded while you play")
     if not rule["convert"]:
-        return "watched, new replays are not converted"
+        return tr("watched, new replays are not converted")
     if not ready:
-        return "converter not installed, new replays are not converted"
-    return "new replays converted, " + AFTER_SHORT[rule["after"]]
+        return tr("converter not installed, new replays are not converted")
+    return tr(AFTER_SHORT[rule["after"]])
 
 
 def copy_words(c: dict) -> tuple[str, str]:
     """The switch of a game that deletes its own replays, and what it uses."""
-    now = f"{c['copies']} kept, {_mb(c['copiesBytes'])}, in {c['folder']}" if c["copies"] else \
-        f"Nothing kept yet. The game has {c['files']} now ({_mb(c['bytes'])})."
-    why = f"This game keeps only its newest {c['keeps']} and deletes the older ones." if c.get("keeps") else \
-        "This game deletes or replaces older replays by itself."
-    return "Keep a copy of every replay in the library", f"{why} {now}"
+    now = tr("{n} kept, {size}, in {folder}", n=c["copies"], size=_mb(c["copiesBytes"]), folder=c["folder"]) if c["copies"] else \
+        tr("Nothing kept yet. The game has {n} now ({size}).", n=c["files"], size=_mb(c["bytes"]))
+    why = tr("This game keeps only its newest {n} and deletes the older ones.", n=c["keeps"]) if c.get("keeps") else \
+        tr("This game deletes or replaces older replays by itself.")
+    return tr("Keep a copy of every replay in the library"), f"{why} {now}"
 
 
 def _mb(n: int) -> str:
-    return f"{n / (1 << 30):,.1f} GB" if n >= 1 << 30 else f"{n / (1 << 20):,.0f} MB"
+    return f"{num(n / (1 << 30), 1)} GB" if n >= 1 << 30 else f"{num(n / (1 << 20))} MB"
 
 
 def patch_of(game: str | None, key: str, value) -> dict:
@@ -174,9 +177,10 @@ def patch_of(game: str | None, key: str, value) -> dict:
 def waiting_words(waiting: dict[str, dict], names: dict[str, str]) -> str:
     """The line about replays that came while converting is off."""
     n = sum(h["count"] for h in waiting.values())
-    what = f"{n:,} new replays are" if n != 1 else "1 new replay is"
-    return f"{what} not converted, because converting is switched off: " + \
-        ", ".join(f"{names.get(g, g)} ({h['count']:,})" for g, h in sorted(waiting.items(), key=lambda x: -x[1]["count"])) + "."
+    some = ", ".join(f"{names.get(g, g)} ({num(h['count'])})" for g, h in sorted(waiting.items(), key=lambda x: -x[1]["count"]))
+    if n == 1:
+        return tr("1 new replay is not converted, because converting is switched off: {games}.", games=some)
+    return tr("{n} new replays are not converted, because converting is switched off: {games}.", n=num(n), games=some)
 
 
 def back_to_default(game: str) -> dict:
@@ -242,10 +246,10 @@ class View:
 
         ok = self.save(do)
         if ok and on:
-            self.app.flash(f"Converting is on. The matches go to {to}", "good", 20)
+            self.app.flash(tr("Converting is on. The matches go to {folder}", folder=to), "good", 20)
         return ok
 
-    def draw_waiting(self, parent) -> None:
+    def draw_waiting(self, parent, kind: str = "Primary") -> None:
         """What came while converting is off, with the switch: one line, nothing while nothing waits."""
         waiting = held.report(self.rules, self.data)
         if not waiting:
@@ -254,13 +258,13 @@ class View:
         names = {games.game_of(a): games.NAMES.get(games.game_of(a), a.game) for a in self.adapters}
         card = app.card(parent, pad=12)
         card.pack(fill="x", pady=(0, px(8)))
-        app.button(card, "Switch on for every game", lambda: self.set_convert(True, every=True), "Primary", "Card.").pack(side="right", padx=(px(8), 0))
+        app.button(card, "Switch on for every game", lambda: self.set_convert(True, every=True), kind, "Card.").pack(side="right", padx=(px(8), 0))
         if len(waiting) == 1:
             g = next(iter(waiting))
             app.button(card, "Only this game", lambda: self.set_convert(True, g), "Secondary", "Card.").pack(side="right", padx=(px(12), 0))
         text = app.frame(card, "panel")
         text.pack(side="left", fill="x", expand=True)
-        for s, fg in ((waiting_words(waiting, names), "warn"), (f"Switched on, the matches go to {held.where()}", "dim")):
+        for s, fg in ((waiting_words(waiting, names), "warn"), (tr("Switched on, the matches go to {folder}", folder=held.where()), "dim")):
             lab = app.label(text, s, size=9.5, fg=fg, bg="panel", wrap=560)
             lab.pack(anchor="w")
             app.autowrap(lab, text, px(4))
@@ -272,7 +276,7 @@ class View:
         try:
             do()
         except OSError as e:
-            self.app.flash(f"Not saved: {e}", "bad")
+            self.app.flash(tr("Not saved: {error}", error=e), "bad")
             return False
         self.seen = self.stamp()
         self.redraw()
@@ -319,19 +323,19 @@ class Question(View):
         for value, title, hint in options:
             card = app.card(self.box, pad=16)
             card.pack(fill="x", pady=(0, px(8)))
-            ttk.Radiobutton(card, text=title, value=value, variable=self.kind, style="Card.TRadiobutton", cursor="hand2").pack(anchor="w")
+            ttk.Radiobutton(card, text=tr(title), value=value, variable=self.kind, style="Card.TRadiobutton", cursor="hand2").pack(anchor="w")
             app.label(card, hint, size=9.5, fg="dim", bg="panel").pack(anchor="w", padx=(px(24), 0))
             if value == "existing":
                 for p in self.full:
-                    app.label(card, f"The drive of {p} is nearly full: only {(_free(p) or 0) / (1 << 30):,.0f} GB free.", size=9.5, fg="warn", bg="panel",
-                              wrap=640).pack(anchor="w", padx=(px(24), 0), pady=(px(4), 0))
+                    app.label(card, tr("The drive of {folder} is nearly full: only {size} free.", folder=p, size=f"{num((_free(p) or 0) / (1 << 30))} GB"),
+                              size=9.5, fg="warn", bg="panel", wrap=640).pack(anchor="w", padx=(px(24), 0), pady=(px(4), 0))
             if value == "root":
                 row = app.frame(card, "panel")
                 row.pack(fill="x", padx=(px(24), 0), pady=(px(10), 0))
                 ttk.Entry(row, textvariable=self.path).pack(side="left", fill="x", expand=True)
 
                 def pick() -> None:
-                    d = filedialog.askdirectory(title="Your library's folder", parent=app.root)
+                    d = filedialog.askdirectory(title=tr("Your library's folder"), parent=app.root)
                     if d:
                         self.path.set(str(Path(d)))
                         self.kind.set("root")
@@ -343,13 +347,13 @@ class Question(View):
                 def tell(*_a, note=note) -> None:
                     if note.winfo_exists():
                         why = problem(self.path.get())
-                        note.config(text=why or about(self.path.get(), self.path.get() == self.suggested), fg=app.c("warn" if why else "dim"))
+                        note.config(text=tr(why) if why else about(self.path.get(), self.path.get() == self.suggested), fg=app.c("warn" if why else "dim"))
 
                 self.path.trace_add("write", tell)
                 tell()
         card = app.card(self.box, pad=16)
         card.pack(fill="x", pady=(px(4), 0))
-        ttk.Checkbutton(card, text="Turn new replays into matches right away (your original replays stay where they are)",
+        ttk.Checkbutton(card, text=tr("Turn new replays into matches right away (your original replays stay where they are)"),
                         variable=self.convert, style="Card.TCheckbutton", cursor="hand2").pack(anchor="w")
 
     def later(self) -> None:
@@ -448,7 +452,7 @@ class Games(View):
 
         v = self.app.tk.BooleanVar(value=on)
         self.vars.append(v)
-        return ttk.Checkbutton(parent, text=text, variable=v, style="Card.TCheckbutton", cursor="hand2",
+        return ttk.Checkbutton(parent, text=tr(text), variable=v, style="Card.TCheckbutton", cursor="hand2",
                                command=lambda: command(v.get()), **kw)
 
     def after(self, parent, now: str, command, delete: bool) -> None:
@@ -465,7 +469,7 @@ class Games(View):
                 continue
             # Only the app's queue checks a match well enough to touch its original.
             state = "normal" if self.has_app or value == "keep" else "disabled"
-            ttk.Radiobutton(row, text=text, value=value, variable=v, state=state, style="Card.TRadiobutton", cursor="hand2",
+            ttk.Radiobutton(row, text=tr(text), value=value, variable=v, state=state, style="Card.TRadiobutton", cursor="hand2",
                             command=lambda: command(v.get())).pack(side="left", padx=(0, px(12)))
 
     def draw_unanswered(self) -> None:
@@ -481,7 +485,7 @@ class Games(View):
         app.button(card, "Choose a folder", ask, "Secondary", "Card.").pack(side="right", padx=(px(12), 0))
         text = app.frame(card, "panel")
         text.pack(side="left", fill="x", expand=True)
-        lab = app.label(text, f"You have not chosen a folder for your library yet. Until then, matches go to {held.where()}", size=9.5, fg="dim", bg="panel", wrap=560)
+        lab = app.label(text, tr("You have not chosen a folder for your library yet. Until then, matches go to {folder}", folder=held.where()), size=9.5, fg="dim", bg="panel", wrap=560)
         lab.pack(anchor="w")
         app.autowrap(lab, text, px(4))
 
@@ -519,10 +523,10 @@ class Games(View):
         app.label(head, "▾" if is_open else "▸", size=10, fg="faint", bg="panel").pack(side="right", padx=(px(8), px(2)))
         if own:
             app.label(head, "own settings", size=8.5, fg="accent", bg="panel").pack(side="right", padx=(px(8), 0))
-        bits = [f"{g[k]} {w}" for k, w in (("waiting", "waiting"), ("doubtful", "to look at"), ("failed", "failed")) if g.get(k)]
+        bits = [tr(w, n=g[k]) for k, w in (("waiting", "{n} waiting"), ("doubtful", "{n} to look at"), ("failed", "{n} failed")) if g.get(k)]
         button = None
         if g["id"] in self.held:
-            bits = [f"{self.held[g['id']]['count']:,} not converted"]
+            bits = [tr("{n} not converted", n=num(self.held[g["id"]]["count"]))]
             button = app.button(head, "Switch on", lambda: self.set_convert(True, g["id"]), "Secondary", "Card.")
             button.pack(side="right", padx=(px(8), 0))
         if bits:
@@ -581,9 +585,7 @@ class Games(View):
 
     def set_after(self, g: dict, v: str) -> None:
         if v == "delete":
-            from tkinter import messagebox
-
-            if not messagebox.askokcancel("Original replays", DELETE_TEXT.format(name=g.get("name") or g["id"]), parent=self.app.root):
+            if not self.app.ask("Original replays", tr(DELETE_TEXT, name=g.get("name") or g["id"]), "Move to the recycle bin", danger=True):
                 self.redraw()
                 return
         self.change(patch_of(g["id"], "after", v))
@@ -603,7 +605,7 @@ class Games(View):
                      bg="panel").pack(side="left", padx=(px(10), 0))
 
         def add() -> None:
-            d = filedialog.askdirectory(title=f"A folder with replays of {g.get('name')}", parent=app.root)
+            d = filedialog.askdirectory(title=tr("A folder with replays of {game}", game=g.get("name")), parent=app.root)
             if d and str(Path(d)) not in rule["folders"]:
                 self.change(patch_of(g["id"], "folders", [*rule["folders"], str(Path(d))]))
 
@@ -618,10 +620,10 @@ class Games(View):
         app.label(box, "Puts matches into", size=9.5, weight="bold", bg="panel").pack(anchor="w", pady=(px(10), px(2)))
         row = app.frame(box, "panel")
         row.pack(anchor="w")
-        app.label(row, rule["output"] or f"{library.matches_dir(g['id']) or g.get('output') or 'the library'}", size=9.5, fg="dim", bg="panel").pack(side="left")
+        app.label(row, rule["output"] or str(library.matches_dir(g["id"]) or g.get("output") or tr("the library")), size=9.5, fg="dim", bg="panel").pack(side="left")
 
         def pick() -> None:
-            d = filedialog.askdirectory(title=f"Matches of {g.get('name')}", parent=app.root)
+            d = filedialog.askdirectory(title=tr("Matches of {game}", game=g.get("name")), parent=app.root)
             if d:
                 self.change(patch_of(g["id"], "output", str(Path(d))))
 

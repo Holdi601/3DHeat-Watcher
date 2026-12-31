@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import paths
+from .lang import tr
 from .spec import load_settings, save_settings
 
 CHECK_EVERY = 6 * 3600
@@ -135,12 +136,20 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _get(url: str, *, ua: str, timeout: float = TIMEOUT, accept: str = "application/vnd.github+json") -> bytes:
+def _get(url: str, *, ua: str, timeout: float = TIMEOUT, accept: str = "application/vnd.github+json",
+         progress: Callable[[int, int], None] | None = None) -> bytes:
     _check_url(url)
     opener = urllib.request.build_opener(_Redirects())
     req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": accept})
     with opener.open(req, timeout=timeout) as r:
-        return r.read()
+        if progress is None:
+            return r.read()
+        total, parts, done = int(r.headers.get("Content-Length") or 0), [], 0
+        while part := r.read(1 << 18):
+            parts.append(part)
+            done += len(part)
+            progress(done, total)
+        return b"".join(parts)
 
 
 def _cache(repo: str) -> Path:
@@ -285,44 +294,47 @@ def app_folder(here: Path) -> Path | None:
     return None
 
 
-def apply(target: Target, release: Release, *, restart_args: list[str] | None = None, log=print) -> str:
+def apply(target: Target, release: Release, *, restart_args: list[str] | None = None, log=print,
+          progress: Callable[..., None] = lambda stage, done=0, total=0: None) -> str:
     """
     Bring this copy to `release`. Returns what was done; raises RuntimeError when it cannot, and then nothing has
     changed. A standalone copy is replaced as a whole: the release's package for this system is fetched, checked,
     laid beside this copy and started once (`--version`); only a program that says it is the new version takes the
     old one's place. On Windows that happens when this process has ended, so the answer says what will be;
-    `arrived` tells the next start how it went.
+    `arrived` tells the next start how it went. `progress(stage, done, total)`: "download" with bytes, "check", "try".
     """
     if not frozen():
         if target.apply_source is None:
             raise RuntimeError(f"update from {release.url}")
         return target.apply_source(release)
     if managed():
-        raise RuntimeError("this copy is kept by the 3DHeat app: update it in its Extractors panel")
+        raise RuntimeError(tr("This copy is kept by the 3DHeat app: update it there, under Extractors."))
     name = asset_name(target.tool_id, release.version)
     asset = release.assets.get(name)
     sums_asset = release.assets.get("SHA256SUMS")
     if not asset or not sums_asset:
-        raise RuntimeError(f"release {release.version} has no {name} for this system")
+        raise RuntimeError(tr("Version {version} has no package for this system.", version=release.version))
     here = install_dir()
     kept = app_folder(here)
     base = kept or here.parent
     if kept is not None and _read(kept / "current") == release.version:
-        raise RuntimeError(f"3DHeat has version {release.version} already: start it from there")
+        raise RuntimeError(tr("3DHeat has version {version} already: start it from there.", version=release.version))
     if os.name == "nt" and kept is None:
         others = _others_running(here)
         if others:
-            raise RuntimeError(f"{target.name} is still running ({others} more): close its windows, and the icon by the "
-                               "clock, then update")
+            raise RuntimeError(tr("{name} is running a second time. Close its other window and the icon by the clock, then try again.",
+                                  name=target.name))
     ua = f"{target.tool_id}-updater"
     try:
         sums = parse_sums(_get(sums_asset["url"], ua=ua, timeout=DOWNLOAD_TIMEOUT, accept="application/octet-stream").decode("utf-8", "replace"))
-        log(f"downloading {name}")
-        blob = _get(asset["url"], ua=ua, timeout=DOWNLOAD_TIMEOUT, accept="application/octet-stream")
+        log(tr("downloading {file}", file=name))
+        blob = _get(asset["url"], ua=ua, timeout=DOWNLOAD_TIMEOUT, accept="application/octet-stream",
+                    progress=lambda done, total: progress("download", done, total))
     except (urllib.error.URLError, OSError) as e:
-        raise RuntimeError(f"download failed: {e}") from e
+        raise RuntimeError(tr("The download did not finish: {error}", error=getattr(e, "reason", None) or e)) from e
+    progress("check")
     verify(blob, name, sums, asset.get("digest", ""))
-    log("checksum verified")
+    log(tr("checksum verified"))
     staging = base / f".{target.tool_id}-{release.version}-new"
     shutil.rmtree(staging, ignore_errors=True)
     try:
@@ -332,10 +344,12 @@ def apply(target: Target, release: Release, *, restart_args: list[str] | None = 
             raise RuntimeError(f"{base}: {e.strerror or e}") from e
         exe = new / (target.tool_id + (".exe" if os.name == "nt" else ""))
         if not exe.is_file():
-            raise RuntimeError("the archive holds no executable")
+            raise RuntimeError(tr("The package holds no program."))
         if kept is not None and _needs_app(new) != _needs_app(here):
-            raise RuntimeError(f"version {release.version} needs a newer 3DHeat: update it in the app, under Extractors")
-        log("trying the new version")
+            raise RuntimeError(tr("Version {version} needs a newer 3DHeat. Update 3DHeat first, then this program under Extractors.",
+                                  version=release.version))
+        log(tr("trying the new version"))
+        progress("try")
         try:
             _prove(exe, target.tool_id, release.version)
         except RuntimeError:
@@ -352,10 +366,10 @@ def apply(target: Target, release: Release, *, restart_args: list[str] | None = 
         shutil.rmtree(staging, ignore_errors=True)
         raise
     if restart_args is not None:
-        return f"version {release.version} is ready, starting it"
+        return tr("Version {version} is ready and starts now.", version=release.version)
     if os.name == "nt" and kept is None:
-        return f"version {release.version} is ready and takes its place when this program has ended"
-    return f"updated to {release.version}"
+        return tr("Version {version} is ready and takes its place when this program has ended.", version=release.version)
+    return tr("Updated to version {version}.", version=release.version)
 
 
 def _read(p: Path) -> str:
@@ -386,13 +400,11 @@ def _prove(exe: Path, tool_id: str, version: str) -> None:
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         said = r.stdout.decode("utf-8", "replace").split()
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"version {version} does not start on this computer; nothing was changed") from None
+        raise RuntimeError(tr("Version {version} does not start on this computer.", version=version)) from None
     except OSError as e:
-        raise RuntimeError(f"version {version} does not start on this computer ({e.strerror or e}); "
-                           "nothing was changed") from e
+        raise RuntimeError(tr("Version {version} does not start on this computer.", version=version) + f" ({e.strerror or e})") from e
     if said[:2] != [tool_id, version]:
-        raise RuntimeError(f"version {version} does not start on this computer (exit code {r.returncode}); "
-                           "nothing was changed")
+        raise RuntimeError(tr("Version {version} does not start on this computer.", version=version) + f" (code {r.returncode})")
 
 
 def _others_running(here: Path) -> int:
@@ -467,13 +479,14 @@ def auto_wanted(tool_id: str, version: str) -> bool:
 
 #: How the last update went, in one sentence, when this start is the first after it (`arrived`).
 RESULT = ""
+WORKED = False
 
 
 def arrived(target: Target, runs: bool = True) -> str:
     """How the last update went, told by the first start after it ("" at any other), and the note of it taken away.
     A window calls this twice: at its first line with `runs` False (a failed update is known before anything looks
     for updates again), and once it is open: only that says that the new version runs."""
-    global RESULT
+    global RESULT, WORKED
     if not frozen():
         return ""
     p = _note(target.tool_id)
@@ -491,10 +504,11 @@ def arrived(target: Target, runs: bool = True) -> str:
         except (OSError, ValueError, KeyError, TypeError):
             continue
         if target.version == n["to"]:
-            RESULT = f"Updated to version {target.version}."
+            RESULT, WORKED = tr("Updated to version {version}.", version=target.version), True
         elif target.version == n["from"]:
             _failed(target.tool_id, n["to"])
-            RESULT = f"The update to {n['to']} did not work. This is still version {target.version}, and it runs as before."
+            RESULT, WORKED = tr("The update to {new} did not work. This is still version {version}, and it runs as before.",
+                                new=n["to"], version=target.version), False
     return RESULT
 
 
@@ -676,7 +690,7 @@ def _apply_and_restart(target: Target, release: Release) -> None:
         msg = apply(target, release, restart_args=sys.argv[1:] if frozen() else None,
                     log=lambda s: print(f"[{target.tool_id}] {s}", file=sys.stderr))
     except RuntimeError as e:
-        print(f"[{target.tool_id}] Update not applied: {e}", file=sys.stderr)
+        print(f"[{target.tool_id}] Not updated: {e}", file=sys.stderr)
         return
     print(f"[{target.tool_id}] {msg}", file=sys.stderr)
     if frozen():

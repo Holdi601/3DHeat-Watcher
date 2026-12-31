@@ -44,10 +44,22 @@ def _logging(settings: Settings, verbose: bool) -> None:
     )
 
 
-def cmd_run(args: argparse.Namespace, s: Settings) -> int:
+def running(data_dir: Path) -> int:
+    """The process of the watcher that runs for a data folder, or 0."""
     import os
 
     import psutil
+
+    try:
+        pid = int((data_dir / "watcher.lock").read_text(encoding="utf-8").strip())
+        name = psutil.Process(pid).name().lower() if pid != os.getpid() and psutil.pid_exists(pid) else ""
+        return pid if "python" in name or "heat3d" in name else 0
+    except (OSError, ValueError, psutil.Error):
+        return 0
+
+
+def cmd_run(args: argparse.Namespace, s: Settings) -> int:
+    import os
 
     from .watcher import Watcher
 
@@ -55,14 +67,10 @@ def cmd_run(args: argparse.Namespace, s: Settings) -> int:
     # One watcher per data folder: two would record every game twice, and the
     # second would take the first's open sessions for ones left by a crash.
     lock = s.data_dir / "watcher.lock"
-    try:
-        pid = int(lock.read_text(encoding="utf-8").strip())
-        name = psutil.Process(pid).name().lower() if pid != os.getpid() and psutil.pid_exists(pid) else ""
-        if "python" in name or "heat3d" in name:
-            print(f"A watcher is already running (process {pid}) for {s.data_dir}.", file=sys.stderr)
-            return 1
-    except (OSError, ValueError, psutil.Error):
-        pass
+    pid = running(s.data_dir)
+    if pid:
+        print(f"A watcher is already running (process {pid}) for {s.data_dir}.", file=sys.stderr)
+        return 1
     lock.write_text(str(os.getpid()), encoding="utf-8")
     from .watcher import STOP_FILE
 

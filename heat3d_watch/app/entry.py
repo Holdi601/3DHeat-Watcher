@@ -2,6 +2,7 @@
 The standalone executable's command line (the same in every 3DHeat extractor).
 
     <id>                      the window (gui.py)
+    <id> --background         only the icon by the clock (a recorder that starts with the computer; autostart.py)
     <id> --version | --help
     <id> --check --json       what is found and what is missing, as JSON
     <id> status [--json]      maps (and other content) new / changed / outdated / current per game
@@ -23,13 +24,14 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import errno
 import importlib
 import json
 import os
 import sys
 from pathlib import Path
 
-from . import guard, hidden, paths, update
+from . import autostart, guard, hidden, paths, update
 from .manifest import CONTENT, STATES, BrokenOutput, Manifest, broken_outputs, game_status, item_diff
 from .spec import Spec, game_folders, standard_checks
 
@@ -402,8 +404,48 @@ def _console_streams(cli: bool) -> None:
         pass
 
 
+def _nobody_listens(e: OSError) -> bool:
+    """Whether this error only says that the program that started this one has closed its end of the pipe."""
+    if isinstance(e, BrokenPipeError) or (e.errno == errno.EINVAL and e.filename is None):  # Windows says EINVAL
+        return True
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.flush()
+        except (OSError, ValueError):
+            return True
+        except AttributeError:
+            pass
+    return False
+
+
 def main(spec: Spec, argv: list[str] | None = None, apply_source=None) -> int:
+    """The program. A command never ends in the error window of a windowed build: nobody may be there to close it, and
+    the process would stay for ever (2026-12-31: 47 minutes, after its caller was closed while it answered)."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or (argv == [autostart.FLAG] and spec.tray):
+        return _main(spec, argv, apply_source)
+    try:
+        code = _main(spec, argv, apply_source)
+        if sys.stdout is not None:
+            sys.stdout.flush()  # said now, not when Python ends
+        return code
+    except Exception as e:
+        if isinstance(e, OSError) and _nobody_listens(e):
+            sys.stdout = sys.stderr = open(os.devnull, "w")
+            return 1
+        if not getattr(sys, "frozen", False):
+            raise
+        import traceback
+
+        try:
+            traceback.print_exc()
+            sys.stderr.flush()
+        except (OSError, ValueError, AttributeError):
+            sys.stdout = sys.stderr = open(os.devnull, "w")
+        return 1
+
+
+def _main(spec: Spec, argv: list[str], apply_source=None) -> int:
     _console_streams(cli=bool(argv))
     if os.environ.get(hidden.ENV):  # started by a test: no window of it on the user's screen
         hidden.use()
@@ -411,6 +453,15 @@ def main(spec: Spec, argv: list[str] | None = None, apply_source=None) -> int:
         argv.remove("--auto-update")
         update.AUTO_THIS_RUN = True
     t = target(spec, apply_source)
+    background = argv == [autostart.FLAG] and spec.tray
+    if background:
+        exe = autostart.newer()
+        if exe is not None:  # the 3DHeat app has put a newer version beside this one since
+            import subprocess
+
+            subprocess.Popen([str(exe), *argv], cwd=str(exe.parent), env=update._clean_env(), close_fds=True)
+            return 0
+        argv = []
     if argv[:1] not in (["--version"], ["-V"]):
         went = update.arrived(t, runs=bool(argv))
         if went and argv:  # the window says it itself, once it is open
@@ -418,7 +469,7 @@ def main(spec: Spec, argv: list[str] | None = None, apply_source=None) -> int:
     if not argv:
         from . import gui
 
-        return gui.run(spec, t)
+        return gui.run(spec, t, background=background)
     head = argv[0]
     if head in ("--version", "-V"):
         print(f"{spec.id} {spec.version}")

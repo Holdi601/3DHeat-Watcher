@@ -374,6 +374,20 @@ def test_an_app_from_before_the_queue_is_as_none(folder, monkeypatch):
     assert games.app() is None
 
 
+def test_opening_the_window_begins_once_the_user_has_answered(folder, monkeypatch):
+    from heat3d_watch import cli
+    from heat3d_watch.standalone_spec import SPEC
+
+    assert SPEC.begin() == ""
+    library.change({"setupDone": True})
+    assert SPEC.begin() == "run"
+    monkeypatch.setattr(cli, "running", lambda data: 4711)
+    assert SPEC.begin() == ""  # a watcher runs already
+    monkeypatch.setattr(cli, "running", lambda data: 0)
+    library.change({"replays": {"default": {"watch": False}}})
+    assert SPEC.begin() == ""
+
+
 def test_a_test_writes_never_the_user_s_own_settings(tmp_path):
     from heat3d_watch.app import paths
     from heat3d_watch.config import load as settings

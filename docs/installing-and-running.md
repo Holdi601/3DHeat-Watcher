@@ -111,7 +111,8 @@ python -m heat3d_watch replays lol-replays D:\Old     # the replays in one folde
 
 ### Running in the background
 
-The watcher has no window of its own; it is a console program that runs until it is stopped. It
+The downloaded program needs nothing for this: close its window while it watches, and it goes on as the icon by the
+clock. From a source folder the watcher has no window; it is a console program that runs until it is stopped. It
 writes everything to `watcher.log`, so it does not need a visible console. Ways to keep it out of
 the way:
 
@@ -121,9 +122,19 @@ the way:
   is still written. To stop it, end the `pythonw.exe` process; the next start then finishes the
   sessions it left open. The project has not tested this way of running.
 
-### Starting with Windows (an idea)
+### Starting with Windows
 
-The watcher does not install itself to start with Windows. To start it automatically:
+The downloaded program has a switch for it, bottom left in its window: **Start with Windows** (on Linux **Start when
+I sign in**). It is off until you switch it on. Then the program starts when you sign in, without its window: the icon by
+the clock is there, and it watches what you chose under **Games and replays**. Windows lists it under *Settings > Apps >
+Startup* too; switched off there, it is off here. The entry follows an update by itself. By hand the same start is
+`heat3d-watcher --background`.
+
+Opening the window begins to watch by itself too, once you have answered where your library should be and while at least
+one game is switched on; the start page says so. **Pause** (on the page or in the icon's menu) is remembered: neither
+opening the window nor signing in begins again until you press **Watch again**.
+
+The watcher from a source folder has no such switch. To start it automatically:
 
 - **Task Scheduler**: create a task with the trigger *At log on* and the action *Start a program*,
   program `pythonw.exe` (or `python.exe`), arguments `-m heat3d_watch run`, *Start in* set to the

@@ -15,7 +15,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-__version__ = "1.6.2"
+__version__ = "1.7.0"
 #: A checkout or a downloaded copy of the source says its version in the repository's VERSION file (the same number,
 #: tests/test_core.py), which the updater compares with releases. The standalone program is the version it was built
 #: as, whatever file lies beside it.

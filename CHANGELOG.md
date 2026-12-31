@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.0
+
+- **A clear start page.** It says whether your games are being watched, what was caught last and what needs you;
+  everything else is small below.
+- **Start with Windows.** A new switch, off at first: the Watcher then starts when you sign in, without a window, only as
+  the icon by the clock.
+- **Opening it is enough.** Once you have said what to watch, the Watcher begins by itself when it is opened. The start
+  page says so. **Pause** stops it, and it stays paused until you start it again.
+- **In German too.** The window speaks German or English; one click on the left changes it.
+- **A new window for new versions** says what is new in plain words and shows how far the update is.
+
+### Details
+
+- The question before originals are deleted has the look of the window.
+- `heat3d-watcher --background` starts it without its window.
+- A command whose caller was closed meanwhile ends by itself; it no longer leaves an error window behind.
+
 ## 1.6.2
 
 - **Your matches count again.** Replays that the Watcher turns into matches show up with their map, score and events.

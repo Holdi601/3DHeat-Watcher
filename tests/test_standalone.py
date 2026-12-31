@@ -104,6 +104,38 @@ def test_real_spec_cli(capsys):
     assert app_entry.main(spec, ["--gui-selftest"]) == 0
 
 
+@pytest.mark.parametrize("args", [["--version"], ["--help"], ["fake"]])
+def test_a_command_ends_quietly_when_its_caller_has_gone(args):
+    """Its error window waited for a click for 47 minutes after 3DHeat was closed while it asked."""
+    code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); import importlib, types; e = importlib.import_module({PKG + '.app.entry'!r})\n"
+            f"s = importlib.import_module({CFG['spec']!r}).SPEC\n"
+            "e.run_tool = lambda *a: [print('x' * 999) for _ in range(999)] and 0\n"  # more than a pipe holds
+            f"sys.stdin.read(); sys.exit(e.main(s, {args!r}))")
+    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    p.stdout.close()  # gone before the answer
+    p.stdin.close()
+    said = p.stderr.read().decode("utf-8", "replace")
+    p.stderr.close()
+    assert (p.wait(60), said) == (1, "")
+
+
+def test_a_command_of_the_packaged_program_says_its_error_and_ends(monkeypatch, capsys):
+    """A windowed build shows an unhandled exception in a window: a command must not have one."""
+    def broken(*a):
+        raise FileNotFoundError(2, "not there", "a.txt")
+
+    spec = importlib.import_module(CFG["spec"]).SPEC
+    monkeypatch.setattr(app_entry, "_main", broken)
+    with pytest.raises(FileNotFoundError):  # from source as Python does it
+        app_entry.main(spec, ["status"])
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert app_entry.main(spec, ["status"]) == 1
+    assert "a.txt" in capsys.readouterr().err  # a real error is said, not taken for a caller that has gone
+    with pytest.raises(FileNotFoundError):  # the window itself: somebody sits in front of it
+        app_entry.main(spec, [])
+
+
 def test_windows_of_tests_stay_off_the_users_screen(monkeypatch):
     """A test's window once stood on the desktop and said a newer version was ready."""
     tkinter = pytest.importorskip("tkinter")
@@ -481,7 +513,7 @@ def test_a_new_version_that_does_not_start_changes_nothing_and_is_not_tried_agai
     t, release, exe = _program(tmp_path, monkeypatch, here)
     U.set_auto("heat3d-x", True)
     assert U.auto_wanted("heat3d-x", "2.0.0")
-    with pytest.raises(RuntimeError, match="does not start on this computer.*nothing was changed"):
+    with pytest.raises(RuntimeError, match="does not start on this computer"):
         U.apply(t, release, restart_args=[], log=lambda s: None)
     assert (here / exe).read_text() == "1" and [p.name for p in tmp_path.iterdir() if p.name != "data"] == ["heat3d-x"]
     assert not U.auto_wanted("heat3d-x", "2.0.0") and U.auto_wanted("heat3d-x", "2.0.1") and U.auto_enabled("heat3d-x")
@@ -496,7 +528,7 @@ def test_the_new_version_must_say_that_it_is_the_new_version(tmp_path, monkeypat
         if good:
             app_update._prove(tmp_path / "x", "heat3d-x", "2.0.0")
         else:
-            with pytest.raises(RuntimeError, match="nothing was changed"):
+            with pytest.raises(RuntimeError, match="does not start"):
                 app_update._prove(tmp_path / "x", "heat3d-x", "2.0.0")
 
 
@@ -507,7 +539,7 @@ def test_in_the_apps_folder_the_new_version_gets_its_own_folder(tmp_path, monkey
     t, release, exe = _program(tmp_path, monkeypatch, here)
     (root / "current").write_text("1.0.0")
     monkeypatch.setattr(U, "_prove", lambda *a: None)
-    assert U.apply(t, release, log=lambda s: None) == "updated to 2.0.0"
+    assert U.apply(t, release, log=lambda s: None) == "Updated to version 2.0.0."
     assert (root / "current").read_text() == "2.0.0" and sorted(p.name for p in root.iterdir()) == ["1.0.0", "2.0.0", "current"]
     assert (here / exe).read_text() == "1" and (root / "2.0.0" / "heat3d-x" / exe).read_text() == "2"
     with pytest.raises(RuntimeError, match="has version 2.0.0 already"):
@@ -1009,7 +1041,64 @@ def test_matches_go_where_the_library_lists_them(tmp_path, monkeypatch):
         for i in task.inputs:
             if i.key == "out" and i.kind == "folder":
                 got = Path(i.default(app_paths.levels_dir()) if callable(i.default) else i.default)
+                if got.is_relative_to(app_paths.levels_dir()):
+                    continue  # a level, a catalogue or a model pack, not matches
                 assert got.parent == root and (not games or got.name in games), (task.id, got)
+
+
+def test_a_big_sources_hash_is_kept_across_runs(tmp_path, monkeypatch):
+    """A game archive of 100 GB was hashed once for every map recorded from it (minutes each): its hash is kept by
+    path, size and time; a changed file (new time) is hashed again."""
+    M = app_manifest
+    big = tmp_path / "content.pkg"
+    big.write_bytes(b"x" * 64)
+    old = 1_700_000_000_000_000_000
+    os.utime(big, ns=(old, old))
+    monkeypatch.setattr(M, "HASH_CACHE_MIN", 16)
+    monkeypatch.setenv("HEAT3D_HASH_CACHE", str(tmp_path / "hashes.json"))
+    M._HASHES.clear()
+    calls = []
+    real = M._hash_file
+    monkeypatch.setattr(M, "_hash_file", lambda p: calls.append(p) or real(p))
+    want = hashlib.sha256(b"x" * 64).hexdigest()
+    assert M.sha256(big) == want and len(calls) == 1
+    M._HASHES.clear()  # a new run: from the file
+    assert M.sha256(big) == want and len(calls) == 1
+    big.write_bytes(b"y" * 64)
+    os.utime(big, ns=(old + 10**9, old + 10**9))
+    assert M.sha256(big) == hashlib.sha256(b"y" * 64).hexdigest() and len(calls) == 2
+    small = tmp_path / "small.txt"
+    small.write_bytes(b"z")
+    os.utime(small, ns=(old, old))
+    M.sha256(small)
+    M.sha256(small)
+    assert len(calls) == 3  # small files: in this run only
+
+
+def test_where_the_matches_go_chosen_before_stays_and_works_without_a_library(tmp_path, monkeypatch):
+    """The folder a task ran with last time wins over the default; the default follows the user's library, and without
+    one (the tool used on its own) it is a folder in the 3DHeat data folder."""
+    pytest.importorskip("tkinter")
+    from types import SimpleNamespace
+
+    gui = importlib.import_module(f"{PKG}.app.gui")
+    window = next(c for c in vars(gui).values() if isinstance(c, type) and "_task_values" in vars(c))
+    task = app_spec.Task("t", "Convert", [app_spec.Input("out", "Where the matches go", "folder",
+                                                         default=lambda levels: str(app_paths.converted_dir("cs2")))],
+                         lambda v, levels: [])
+    me = SimpleNamespace(spec=SimpleNamespace(id="heat3d-fake"), levels_var=SimpleNamespace(get=lambda: str(tmp_path)))
+    out = lambda: Path(window._task_values(me, task)["out"])  # noqa: E731
+
+    monkeypatch.delenv("HEAT3D_LEVELS")
+    assert out() == app_paths.data_dir() / "converted" / "cs2"
+
+    settings = app_paths.data_dir() / "library" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"root": str(tmp_path / "L"), "outputDir": str(tmp_path / "L" / "Matches")}), encoding="utf-8")
+    assert out() == tmp_path / "L" / "Matches" / "Counter-Strike 2"
+
+    app_spec.save_settings("heat3d-fake", {"tasks": {"t": {"out": str(tmp_path / "mine")}}})
+    assert out() == tmp_path / "mine"
 
 
 def test_a_test_cannot_change_the_user_s_own_folders(tmp_path):
