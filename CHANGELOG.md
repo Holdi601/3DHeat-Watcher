@@ -5,6 +5,8 @@
 - **Your matches count again.** When the Watcher converted a replay itself, without the 3DHeat app, the match was often
   not found afterwards: Counter-Strike 2 and War Thunder said that it had failed, World of Tanks, World of Warships and
   Squad left nothing at all. Now every one of them shows up with its map, score and events.
+- **Converters are found by themselves.** What you installed in the 3DHeat app under Extractors is used here as well;
+  nothing has to be set up twice.
 - **What failed before is put right.** At the next start the Watcher finishes the Counter-Strike 2 and War Thunder
   matches from the files it already has, and tries the replays of the other three games once more, if they still exist.
 - **Coming from 1.6.0 or older:** download this version once by hand and replace the folder; your recordings and
@@ -15,6 +17,7 @@
 
 - A converted match is read as loose files or as one `.3dheat` file, and its own table is never mixed up with the extra
   tables beside it.
+- An older 3DHeat app that cannot convert without its window is no longer started for new replays.
 
 ## 1.6.1
 

@@ -217,6 +217,9 @@ a session with every aircraft's track, the kills and hits where they happened,
 and who was who where the replay says so. What it reads and does not read is in
 its own README.
 
+A converter that the 3DHeat app installed (its **Extractors** panel) is found by itself, for every game with
+replays; then nothing else has to be installed.
+
 **World of Tanks and World of Warships replays** (`.wotreplay`, `.wowsreplay`)
 are read the same way, by a converter of each outside the watcher:
 [3DHeat-Ext-WoT](https://github.com/Holdi601/3DHeat-Ext-WoT) (`heat3d-wot-replay`) and

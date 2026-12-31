@@ -74,7 +74,7 @@ log = logging.getLogger("heat3d_watch")
 
 #: The reader of both games' replays (exporters/ext/riot-replays, repository 3DHeat-Ext-Riot).
 RIOT_REPLAY = ExtReader("the League of Legends and VALORANT replay reader", "heat3d-riot-replays", "heat3d_ext_riot",
-                        "riot-replays", "3DHeat-Ext-Riot", "HEAT3D_RIOT_REPLAYS")
+                        "riot-replays", "3DHeat-Ext-Riot", "HEAT3D_RIOT_REPLAYS", "heat3d-riot")
 
 
 # --------------------------------------------------------------------- League

@@ -157,3 +157,59 @@ def test_a_replay_that_could_not_be_read_after_converting_is_tried_again_once(mo
         a.stop(ctx)
         assert sorted(a._seen) == expected
         a._state_path(ctx).write_text(json.dumps(noted), encoding="utf-8")  # it failed again
+
+
+# ---------------------------------------------------------------- the converters the 3DHeat app installed
+
+APPS = {"cs2-demos": ("heat3d-cs2", "heat3d_cs2"), "warthunder-replays": ("heat3d-warthunder", "heat3d-wt-replay"),
+        "wot-replays": ("heat3d-wot", "heat3d-wot-replay"), "wows-replays": ("heat3d-wows", "heat3d-wows-replay"),
+        "squad-demos": ("heat3d-squad", "heat3d-squad-demo"), "dota-replays": ("heat3d-dota", "heat3d-dota-replay"),
+        "deadlock-demos": ("heat3d-deadlock", "heat3d-deadlock"), "lol-replays": ("heat3d-riot", "heat3d-riot-replays")}
+
+
+def in_app(app, version="1.2.3"):
+    from heat3d_watch.app import library
+
+    root = library.data_dir() / "extractors" / app
+    exe = root / version / app / (f"{app}.exe" if sys.platform == "win32" else app)
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"x")
+    (root / "current").write_text(version + "\n", encoding="utf-8")
+    return exe
+
+
+def command_of(id):
+    if id == "warthunder-replays":
+        return replays.wt_converter()
+    if id == "squad-demos":
+        return replays.squad_converter()
+    if id in ("dota-replays", "deadlock-demos"):
+        return {"dota-replays": replays.DOTA_REPLAY, "deadlock-demos": replays.DEADLOCK}[id].command_line()
+    if id == "lol-replays":
+        from heat3d_watch.adapters.riot_replays import RIOT_REPLAY
+
+        return RIOT_REPLAY.command_line()
+    a = load()[id]
+    return a.command() if id == "cs2-demos" else a.converter()
+
+
+@pytest.mark.parametrize("id", APPS)
+def test_the_packaged_watcher_uses_the_converter_the_app_installed(id, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    for v in ("HEAT3D_CS2", "HEAT3D_WT_REPLAY", "HEAT3D_WOT_REPLAY", "HEAT3D_WOWS_REPLAY", "HEAT3D_SQUAD_DEMO",
+              "HEAT3D_DOTA_REPLAY", "HEAT3D_DEADLOCK", "HEAT3D_RIOT_REPLAYS"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert command_of(id) is None  # a packaged program is no Python: it never runs a source folder
+    app, tool = APPS[id]
+    exe = in_app(app)
+    assert command_of(id) == [str(exe), tool]
+    assert load()[id].missing() is None
+
+
+def test_an_app_folder_that_names_no_version_or_a_strange_one_is_no_converter():
+    exe = in_app("heat3d-wot")
+    current = exe.parents[2] / "current"
+    for bad in ("", "9.9.9", "..", "1.2.3/../1.2.3", "C:x"):
+        current.write_text(bad, encoding="utf-8")
+        assert converters.installed("heat3d-wot", "heat3d-wot-replay") is None

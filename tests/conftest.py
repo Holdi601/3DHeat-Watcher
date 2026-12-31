@@ -1,5 +1,6 @@
 """Every test runs against a throwaway data folder, without asking GitHub for updates."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,8 @@ for p in (ROOT,):
 from heat3d_watch.app import hidden  # noqa: E402
 
 hidden.guard()  # no window of a test on the user's screen
+# While the tests are collected too: what the 3DHeat app installed on this machine decides nothing here.
+os.environ["HEAT3D_DATA_DIR"] = str(ROOT / "tests" / "no-app-here")
 
 
 @pytest.fixture(autouse=True)

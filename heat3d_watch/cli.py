@@ -372,15 +372,9 @@ def dota_maps_converter() -> list[str] | None:
     its folder is found. None when it is nowhere. Nothing of it is imported
     here; it is only run.
     """
-    import importlib.util
-    import shutil
+    from . import converters
 
-    found = shutil.which(DOTA_MAPS_COMMAND)
-    if found:
-        return [found]
-    if dota_maps_folder() is not None or importlib.util.find_spec("heat3d_ext_dota") is not None:
-        return [sys.executable, "-m", "heat3d_ext_dota"]
-    return None
+    return converters.command(DOTA_MAPS_COMMAND, "heat3d_ext_dota", dota_maps_folder(), "heat3d-dota", "HEAT3D_DOTA_MAPS")
 
 
 def cmd_dota_map(args: argparse.Namespace, s: Settings) -> int:

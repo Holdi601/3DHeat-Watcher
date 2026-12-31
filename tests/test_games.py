@@ -140,7 +140,7 @@ def test_a_copy_runs_so_the_app_can_be_updated(folder):
     exe = say(folder)
     app = exe.with_suffix(".exe")
     exe.rename(app)
-    (folder / "app.json").write_text(json.dumps({"exe": str(app)}), encoding="utf-8")
+    (folder / "app.json").write_text(json.dumps({"exe": str(app), "version": "0.3.0"}), encoding="utf-8")
     cmd = games.Companion().command()
     assert cmd == [str(folder / "run" / "3dheat-library.exe"), "--library-intake"] and Path(cmd[0]).read_bytes() == b"app"
     app.write_bytes(b"a newer app")
@@ -355,3 +355,15 @@ def test_the_page_draws_and_follows_the_other_window(folder, tmp_path, monkeypat
         assert "https://github.com/Holdi601/3DHeat-Ext-WoWs" in shown and not [t for t in shown if t.startswith("new replays converted")]
     finally:
         root.destroy()
+
+
+def test_an_app_from_before_the_queue_is_as_none(folder, monkeypatch):
+    exe = say(folder)
+    assert games.app() == exe and games.queue_reads()
+    for told in ({"version": "0.2.0"}, {}, {"version": None}):
+        (folder / "app.json").write_text(json.dumps({"exe": str(exe), **told}), encoding="utf-8")
+        assert games.app() is None and games.Companion().command() is None and games.queue_reads() == set()
+    (folder / "app.json").write_text(json.dumps({"exe": str(exe), "version": "0.3.0"}), encoding="utf-8")
+    assert games.app() == exe
+    monkeypatch.setattr(games, "file_version", lambda p: "0.2.0")  # an older app was put back since
+    assert games.app() is None

@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path
 
 from . import copies
-from .app import library
+from .app import library, update
 
 log = logging.getLogger("heat3d_watch")
 
@@ -52,6 +52,8 @@ NO_GAME = ("steam-stats", "steam-timeline", "nvidia-highlights")
 QUEUED = ("cs2-demos", "dota-replays", "deadlock-demos", "warthunder-replays", "wot-replays", "wows-replays", "squad-demos")
 #: Names where several adapters share a game.
 NAMES = {"forza": "Forza Horizon and Forza Motorsport", "il2": "IL-2 Sturmovik: Great Battles", "dcs": "DCS World"}
+#: The first 3DHeat app that converts new replays without its window.
+QUEUE_FROM = "0.3.0"
 #: Seconds between two tries to start the companion.
 RETRY = 60.0
 
@@ -89,10 +91,38 @@ def _write(p: Path, v: dict) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def file_version(exe: Path) -> str:
+    """The version a Windows program carries in itself, or "" when it cannot be told."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+
+    v = ctypes.WinDLL("version")
+    size = v.GetFileVersionInfoSizeW(str(exe), None)
+    buf = ctypes.create_string_buffer(size or 1)
+    if not size or not v.GetFileVersionInfoW(str(exe), 0, size, buf):
+        return ""
+    at, n = ctypes.c_void_p(), ctypes.c_uint()
+    if not v.VerQueryValueW(buf, "\\", ctypes.byref(at), ctypes.byref(n)) or n.value < 16:
+        return ""
+    words = ctypes.cast(at, ctypes.POINTER(ctypes.c_uint32))
+    return f"{words[2] >> 16}.{words[2] & 0xFFFF}.{words[3] >> 16}"
+
+
 def app() -> Path | None:
-    """The 3DHeat app of this machine, which says where it is when it starts."""
-    exe = _json(folder() / "app.json").get("exe")
-    return Path(exe) if exe and Path(exe).is_file() else None
+    """
+    The 3DHeat app of this machine, which says where it is when it starts (`app.json`). One from before
+    `QUEUE_FROM` does not know `--library-intake` and would open its window instead: as if it were not there.
+    An older app may have been put back since `app.json` was written, so the program itself is asked too.
+    """
+    told = _json(folder() / "app.json")
+    exe = Path(str(told.get("exe") or ""))
+    if not told.get("exe") or not exe.is_file():
+        return None
+    for v in (str(told.get("version") or "0"), file_version(exe)):
+        if v and update.is_newer(QUEUE_FROM, v):
+            return None
+    return exe
 
 
 def app_is_open() -> bool:

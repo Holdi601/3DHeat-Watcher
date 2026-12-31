@@ -386,7 +386,18 @@ class Cs2Demos(ReplayAdapter):
                 out += [csgo / "replays", csgo]
         return out + super().folders(ctx)
 
+    def command(self) -> list[str] | None:
+        """How to run 3DHeat CS2: the one the 3DHeat app installed, unless `HEAT3D_CS2` names a folder; else its source."""
+        given = os.environ.get("HEAT3D_CS2")
+        own = None if given and converters.python() else converters.installed("heat3d-cs2", "heat3d_cs2")
+        if own is None and converters.python() and cs2_tool() is not None:
+            return [sys.executable, "-m", "heat3d_cs2"]
+        return own
+
     def missing(self) -> str | None:
+        command = self.command()
+        if command and command[0] != sys.executable:
+            return None
         try:
             import demoparser2  # noqa: F401
         except ImportError:
@@ -396,16 +407,20 @@ class Cs2Demos(ReplayAdapter):
         return None
 
     def convert(self, path: Path, ctx: Context) -> None:
-        when = path.stat().st_mtime
-        session = ctx.open(self, when=when, meta={"replay": str(path)})
+        command = self.command()
+        if command is None:
+            raise FileNotFoundError(self.missing() or "3DHeat CS2 was not found")
+        session = ctx.open(self, when=path.stat().st_mtime, meta={"replay": str(path)})
         try:
             out = subprocess.run(
-                [sys.executable, "-m", "heat3d_cs2", "demos", str(path), "-o", str(session.folder), "--jobs", "1"],
+                [*command, "demos", str(path), "-o", str(session.folder), "--jobs", "1"],
                 cwd=cs2_tool(),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=3600,
-                env={**os.environ, "HEAT3D_NO_UPDATE": "1"},
+                env=converters.env(command),
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
             match = converters.match_in(session.folder)
@@ -479,7 +494,7 @@ class ExtReader:
     A replay reader kept outside the watcher, in a repository of its own
     (`3DHeat-Ext-<Name>`, `exporters/ext/<folder>`), so that it is installed,
     updated and maintained on its own. It is found as its command
-    on PATH, else run as `python -m <module>` when the package is installed or
+    on PATH, or where the 3DHeat app installed it (`app`), else run as `python -m <module>` when the package is installed or
     its source folder is found - in the environment variable `env`, or beside
     the watcher (`ext/<folder>`, `3DHeat-Ext-<Name>`). Nothing of it is
     imported here; it is only run, with absolute paths, from the watcher's own
@@ -493,6 +508,8 @@ class ExtReader:
     folder: str
     repo: str
     env: str
+    #: Its folder among the extractors the 3DHeat app installed.
+    app: str = ""
     _said: bool = False
 
     @property
@@ -508,16 +525,8 @@ class ExtReader:
         return next((c for c in candidates if (c / self.module / "__init__.py").is_file()), None)
 
     def command_line(self) -> list[str] | None:
-        """How to run the reader: its command on PATH, else `python -m <module>`; None when it is nowhere."""
-        import importlib.util
-        import shutil
-
-        found = shutil.which(self.command)
-        if found:
-            return [found]
-        if self.source_folder() is not None or importlib.util.find_spec(self.module) is not None:
-            return [sys.executable, "-m", self.module]
-        return None
+        """How to run the reader (`converters.command`): PATH, the 3DHeat app's own, else its source; None when nowhere."""
+        return converters.command(self.command, self.module, self.source_folder(), self.app, self.env)
 
     def missing(self, adapter: str) -> str | None:
         """Why the reader cannot run here, said once in the log; None when it can."""
@@ -533,7 +542,7 @@ class ExtReader:
         command = self.command_line()
         if command is None:
             raise FileNotFoundError(self.install)
-        env = {**os.environ, "HEAT3D_NO_UPDATE": "1", "PYTHONIOENCODING": "utf-8"}
+        env = converters.env(command)
         folder = self.source_folder()
         if folder is not None and command[0] == sys.executable:
             env["PYTHONPATH"] = os.pathsep.join(p for p in (str(folder), env.get("PYTHONPATH", "")) if p)
@@ -559,7 +568,7 @@ class ExtReader:
 
 #: The Dota 2 replay reader (exporters/ext/dota-replay, repository 3DHeat-Ext-DotaReplay).
 DOTA_REPLAY = ExtReader("the Dota 2 replay reader", "heat3d-dota-replay", "heat3d_ext_dota_replay", "dota-replay",
-                        "3DHeat-Ext-DotaReplay", "HEAT3D_DOTA_REPLAY")
+                        "3DHeat-Ext-DotaReplay", "HEAT3D_DOTA_REPLAY", "heat3d-dota")
 
 
 def dota_replay_folders() -> list[Path]:
@@ -656,7 +665,7 @@ def record_dota_match(session, match: dict, me: set[str]) -> None:
 
 #: The Deadlock demo reader (exporters/ext/deadlock, repository 3DHeat-Ext-Deadlock).
 DEADLOCK = ExtReader("the Deadlock demo reader", "heat3d-deadlock", "heat3d_ext_deadlock", "deadlock",
-                     "3DHeat-Ext-Deadlock", "HEAT3D_DEADLOCK")
+                     "3DHeat-Ext-Deadlock", "HEAT3D_DEADLOCK", "heat3d-deadlock")
 
 
 def deadlock_replay_folders() -> list[Path]:
@@ -869,25 +878,12 @@ def wt_converter() -> list[str] | None:
     """
     How to run the War Thunder replay converter, an extension kept outside the
     watcher (exporters/ext/warthunder-replay): its `heat3d-wt-replay` command
-    when it is on PATH, else `python -m heat3d_ext_warthunder` when the package
+    when it is on PATH, or the 3DHeat app installed it, else `python -m heat3d_ext_warthunder` when the package
     is installed, or found in `HEAT3D_WT_REPLAY` or beside the watcher
     (`ext/warthunder-replay`). None when it is nowhere. Nothing of it is
     imported here; it is only run.
     """
-    import importlib.util
-    import shutil
-
-    found = shutil.which(WT_COMMAND)
-    if found:
-        return [found]
-    candidates = [Path(os.environ["HEAT3D_WT_REPLAY"])] if os.environ.get("HEAT3D_WT_REPLAY") else []
-    candidates += [ROOT.parent / "ext" / "warthunder-replay", ROOT.parent / "3DHeat-WarThunder-Replay"]
-    for c in candidates:
-        if (c / "heat3d_ext_warthunder" / "__init__.py").is_file():
-            return [sys.executable, "-m", "heat3d_ext_warthunder"]
-    if importlib.util.find_spec("heat3d_ext_warthunder") is not None:
-        return [sys.executable, "-m", "heat3d_ext_warthunder"]
-    return None
+    return converters.command(WT_COMMAND, "heat3d_ext_warthunder", wt_folder(), "heat3d-warthunder", "HEAT3D_WT_REPLAY")
 
 
 def wt_folder() -> Path | None:
@@ -940,7 +936,10 @@ class WarThunderReplays(ReplayAdapter):
                 cwd=wt_folder(),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=3600,
+                env=converters.env(command),
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
             match = converters.match_in(session.folder)
@@ -1045,6 +1044,8 @@ class WargamingReplays(ReplayAdapter):
     ext_folder: str = ""
     #: An environment variable that may name the converter's source folder.
     env: str = ""
+    #: Its folder among the extractors the 3DHeat app installed.
+    app: str = ""
     #: The game's executable and Steam folder name, and the start of its folder under C:/Games.
     game_exe: str = ""
     steam_name: str = ""
@@ -1064,19 +1065,11 @@ class WargamingReplays(ReplayAdapter):
 
     def converter(self) -> list[str] | None:
         """
-        How to run the converter: its command when it is on PATH, else
+        How to run the converter: its command when it is on PATH, or the 3DHeat app installed it, else
         `python -m <module>` when it is installed or its source folder is
         found. None when it is nowhere. Nothing of it is imported here.
         """
-        import importlib.util
-        import shutil
-
-        found = shutil.which(self.command)
-        if found:
-            return [found]
-        if self.source_folder() is not None or importlib.util.find_spec(self.module) is not None:
-            return [sys.executable, "-m", self.module]
-        return None
+        return converters.command(self.command, self.module, self.source_folder(), self.app, self.env)
 
     def folders(self, ctx: Context) -> list[Path]:
         installs = wargaming_installs(self.game_exe, self.steam_name, self.games_prefix)
@@ -1105,7 +1098,7 @@ class WargamingReplays(ReplayAdapter):
                 encoding="utf-8",
                 errors="replace",
                 timeout=3600,
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                env=converters.env(command),
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
             match = converters.match_in(session.folder)
@@ -1149,6 +1142,7 @@ ADAPTERS += [
         module="heat3d_ext_wot",
         ext_folder="wot-replay",
         env="HEAT3D_WOT_REPLAY",
+        app="heat3d-wot",
         game_exe="WorldOfTanks.exe",
         steam_name="World of Tanks",
         games_prefix="World_of_Tanks",
@@ -1176,6 +1170,7 @@ ADAPTERS += [
         module="heat3d_ext_wows",
         ext_folder="wows-replay",
         env="HEAT3D_WOWS_REPLAY",
+        app="heat3d-wows",
         game_exe="WorldOfWarships.exe",
         steam_name="World of Warships",
         games_prefix="World_of_Warships",
@@ -1219,19 +1214,11 @@ def squad_converter() -> list[str] | None:
     """
     How to run the Squad demo reader, an extension kept outside the watcher
     (exporters/ext/squad-demo): its `heat3d-squad-demo` command when it is on
-    PATH, else `python -m heat3d_ext_squad` when the package is installed, or
+    PATH, or the 3DHeat app installed it, else `python -m heat3d_ext_squad` when the package is installed, or
     found in `HEAT3D_SQUAD_DEMO` or beside the watcher. None when it is
     nowhere. Nothing of it is imported here; it is only run.
     """
-    import importlib.util
-    import shutil
-
-    found = shutil.which(SQUAD_COMMAND)
-    if found:
-        return [found]
-    if squad_folder() is not None or importlib.util.find_spec("heat3d_ext_squad") is not None:
-        return [sys.executable, "-m", "heat3d_ext_squad"]
-    return None
+    return converters.command(SQUAD_COMMAND, "heat3d_ext_squad", squad_folder(), "heat3d-squad", "HEAT3D_SQUAD_DEMO")
 
 
 def squad_folder() -> Path | None:
@@ -1293,7 +1280,10 @@ class SquadDemos(ReplayAdapter):
                 cwd=squad_folder(),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=3600,
+                env=converters.env(command),
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
             match = converters.match_in(session.folder)
