@@ -249,8 +249,8 @@ class View:
             self.app.flash(tr("Converting is on. The matches go to {folder}", folder=to), "good", 20)
         return ok
 
-    def draw_waiting(self, parent, kind: str = "Primary") -> None:
-        """What came while converting is off, with the switch: one line, nothing while nothing waits."""
+    def draw_waiting(self, parent, kind: str = "Primary", leave=None) -> None:
+        """What came while converting is off, with the switch: one line, nothing while nothing waits. `leave`: what makes the line go."""
         waiting = held.report(self.rules, self.data)
         if not waiting:
             return
@@ -262,6 +262,8 @@ class View:
         if len(waiting) == 1:
             g = next(iter(waiting))
             app.button(card, "Only this game", lambda: self.set_convert(True, g), "Secondary", "Card.").pack(side="right", padx=(px(12), 0))
+        if leave is not None:
+            app.link(card, "Leave it so", leave, bg="panel", fg="dim").pack(side="right", padx=(px(12), 0))
         text = app.frame(card, "panel")
         text.pack(side="left", fill="x", expand=True)
         for s, fg in ((waiting_words(waiting, names), "warn"), (tr("Switched on, the matches go to {folder}", folder=held.where()), "dim")):

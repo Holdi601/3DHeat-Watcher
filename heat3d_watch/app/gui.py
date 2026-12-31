@@ -438,10 +438,13 @@ class App(Dialogs):
         self.label(names, "for 3DHeat", size=8.5, fg="faint", bg="panel").pack(anchor="w")
 
         # the steps, top to bottom
-        self.label(rail, "STEPS", size=8, weight="bold", fg="faint", bg="panel").pack(anchor="w", padx=px(20), pady=(px(10), px(4)))
+        steps = self.steps_box = self.frame(rail, "panel")
+        self.steps_after = head
+        steps.pack(fill="x")
+        self.label(steps, "STEPS", size=8, weight="bold", fg="faint", bg="panel").pack(anchor="w", padx=px(20), pady=(px(10), px(4)))
         self.step_rows = []
         for i, text in enumerate(self._step_labels()):
-            row = self.frame(rail, "panel", cursor="hand2")
+            row = self.frame(steps, "panel", cursor="hand2")
             row.pack(fill="x", padx=px(10), pady=1)
             mark = self.tk.Label(row, bd=0, compound="center", font=t.font(9, "bold"))
             mark.pack(side="left", padx=(px(10), px(10)), pady=px(7))
@@ -453,14 +456,15 @@ class App(Dialogs):
 
         # the tool's own pages
         self.page_rows = {}
-        for i, p in enumerate(self.spec.pages):
+        own = [("", "Start page", "choose")] if self.spec.home is not None else []  # its steps are seldom there to lead back
+        for i, (id, text, page) in enumerate([*own, *((p.id, p.label, f"own:{p.id}") for p in self.spec.pages)]):
             row = self.frame(rail, "panel", cursor="hand2")
             row.pack(fill="x", padx=px(10), pady=(px(12) if i == 0 else 1, 1))
-            lab = self.tk.Label(row, text=tr(p.label), bd=0, anchor="w", font=t.font(10), padx=px(10), pady=px(7))
+            lab = self.tk.Label(row, text=tr(text), bd=0, anchor="w", font=t.font(10), padx=px(10), pady=px(7))
             lab.pack(side="left", fill="x", expand=True)
             for w in (row, lab):
-                w.bind("<Button-1>", lambda e, id=p.id: self.show(f"own:{id}"))
-            self.page_rows[p.id] = (row, lab)
+                w.bind("<Button-1>", lambda e, page=page: self.show(page))
+            self.page_rows[id] = (row, lab)
 
         # what was found
         self.label(rail, "STATUS", size=8, weight="bold", fg="faint", bg="panel").pack(anchor="w", padx=px(20), pady=(px(18), px(4)))
@@ -498,7 +502,7 @@ class App(Dialogs):
         for w in box.winfo_children():
             w.destroy()
         for chk in self.model.checks:
-            tone = "good" if chk.ok else ("warn" if chk.id == "disk" else "bad")
+            tone = self._tone(chk)
             row = self.frame(box, "panel", cursor="hand2")
             row.pack(fill="x", pady=px(2))
             d = dot(self.theme, row, self.c(tone), self.c("panel"), 9)
@@ -508,7 +512,16 @@ class App(Dialogs):
             lab = self.label(row, text, size=9, fg="dim" if chk.ok else tone, bg="panel")
             lab.pack(side="left", fill="x")
             for w in (row, d, lab):
-                w.bind("<Button-1>", lambda e: self.show("setup") if self.proc is None else None)
+                w.bind("<Button-1>", lambda e: self.show("setup") if self.proc is None or self.spec.home is not None else None)
+
+    @staticmethod
+    def _tone(chk) -> str:
+        """The colour of a check's dot."""
+        return "warn" if not chk.ok and chk.id == "disk" else "bad" if not chk.ok else "faint" if chk.neutral else "good"
+
+    def _steps_wanted(self) -> bool:
+        """A tool with a start page of its own is no walk through steps, but while one of its jobs runs and has just ended."""
+        return self.spec.home is None or self.page in ("run", "done") and self.run.get("kind", "live") != "live"
 
     def _paint_steps(self, idx: int) -> None:
         t, c = self.theme, self.theme.c
@@ -572,10 +585,15 @@ class App(Dialogs):
         self.flash_place = None
         own = page[4:] if page.startswith("own:") else None
         self._paint_steps(-1 if own else ("setup", "choose", "run", "done").index(page))
+        if self._steps_wanted():
+            self.steps_box.pack(fill="x", after=self.steps_after)
+        else:
+            self.steps_box.pack_forget()
         for id, (row, lab) in self.page_rows.items():
-            bg = self.c("accent_fill" if id == own else "panel")
+            here = id == (own or "") and (own is not None or page in ("choose", "run"))
+            bg = self.c("accent_fill" if here else "panel")
             row.config(bg=bg)
-            lab.config(bg=bg, fg=self.c("text" if id == own else "dim"), font=self.theme.font(10, "bold" if id == own else "normal"))
+            lab.config(bg=bg, fg=self.c("text" if here else "dim"), font=self.theme.font(10, "bold" if here else "normal"))
         try:
             self._rail_status()
         except Exception:
@@ -672,7 +690,7 @@ class App(Dialogs):
         list_ = self.frame(self.body)
         list_.pack(fill="both", expand=True)
         # a card for each game and each problem; what else is fine goes on one line
-        fine = [c for c in self.model.checks if c.ok and not c.id.startswith("game:")]
+        fine = [c for c in self.model.checks if c.ok and not c.neutral and not c.id.startswith("game:")]
         for chk in self.model.checks:
             if chk not in fine:
                 self._check_card(list_, chk)
@@ -749,8 +767,7 @@ class App(Dialogs):
         surface = f"{kind}."
         card = self.card(parent, kind, pad=10 if self._compact else 16)
         card.pack(fill="x", pady=(0, px(8)))
-        tone = "good" if chk.ok else ("warn" if chk.id == "disk" else "bad")
-        dot(self.theme, card, self.c(tone), self.c(bg)).grid(row=0, column=0, rowspan=2, sticky="n",
+        dot(self.theme, card, self.c(self._tone(chk)), self.c(bg)).grid(row=0, column=0, rowspan=2, sticky="n",
                                                                padx=(0, px(12)), pady=(px(5), 0))
         head = self.label(card, chk.label, size=10.5, weight="bold", bg=bg, wrap=560)
         head.grid(row=0, column=1, sticky="we")
@@ -1170,7 +1187,7 @@ class App(Dialogs):
         bar = self.action_bar(self.body)
         if self.proc is not None:
             ends = ("Pause", self.pause) if live and self.spec.begin is not None else ("Stop", self.stop) if live else ("Cancel", self.stop)
-            self.button(bar, *ends, "Danger" if live else "Secondary", big=live).pack(side="right")
+            self.button(bar, *ends, "Quiet" if ends[0] == "Pause" else "Danger" if live else "Secondary", big=live).pack(side="right")
         if r.get("out"):
             self.button(bar, "Open the folder", lambda: open_folder(Path(r["out"])), "Ghost").pack(side="right", padx=(0, px(8)))
         self.details_link = self.link(bar, "Hide details" if self.show_log else "Show details", self.toggle_log)

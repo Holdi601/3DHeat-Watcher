@@ -12,8 +12,13 @@ from pathlib import Path
 
 from . import config, games, held
 from .app.lang import num, tr
+from .app.spec import load_settings, save_settings
 from .cli import running
 from .games_page import View
+
+
+#: In the window's own settings: the user leaves converting off and does not want to hear of it here again.
+OFF_IS_FINE = "convert_off_is_fine"
 
 
 def last(data: Path) -> dict | None:
@@ -73,8 +78,7 @@ class Home(View):
         self.now(own, other)
         self.title("CAUGHT LAST")
         self.caught()
-        self.title("WHAT NEEDS YOU")
-        self.needs()
+        self.needs(own or other)
         jobs = [t for t in app.spec.tasks if t.id not in ("run", "stop") and (not t.id.startswith("ghpc") or self.has_ghpc())]
         self.title("MORE")
         app.more_jobs(self.box, jobs)
@@ -111,7 +115,7 @@ class Home(View):
                 if other:
                     app.start_task(self.job("stop"))
 
-            app.button(card, "Pause", pause, "Danger", "Card.", big=True).pack(side="right")
+            app.button(card, "Pause", pause, "Quiet", "Card.", big=True).pack(side="right")
         else:
             def start() -> None:
                 app.start_task(self.job("run"))
@@ -158,12 +162,20 @@ class Home(View):
         app.label(card, r["game"], size=11, weight="bold", bg="panel").pack(side="left")
         app.label(card, what(r), size=9.5, fg="dim", bg="panel").pack(side="left", padx=(px(12), 0))
 
-    def needs(self) -> None:
+    def needs(self, watching: bool) -> None:
+        """One line for each thing; that there is nothing is said only while it watches."""
         app, px = self.app, self.app.theme.px
-        waiting = bool(held.report(self.rules, self.data))
+        off = config.load().replays and self.rules.converting() is False and not load_settings(app.spec.id).get(OFF_IS_FINE)
+        waiting = bool(held.report(self.rules, self.data)) and not load_settings(app.spec.id).get(OFF_IS_FINE)
+        answered = self.rules.answered()
+        if not (off or waiting or not answered or watching):
+            return
+        self.title("WHAT NEEDS YOU")
         if waiting:
-            self.draw_waiting(self.box, "Secondary")
-        if not self.rules.answered():
+            self.draw_waiting(self.box, "Secondary", self.leave_off)
+        elif off:
+            self.draw_off()
+        if not answered:
             card = app.card(self.box, pad=14)
             card.pack(fill="x")
 
@@ -178,10 +190,26 @@ class Home(View):
                             size=9.5, fg="dim", bg="panel", wrap=480)
             lab.pack(anchor="w")
             app.autowrap(lab, text, px(4))
-        elif not waiting:
+        elif not (waiting or off):
             card = app.card(self.box, pad=14)
             card.pack(fill="x")
             app.label(card, "Nothing. Just play.", size=10, fg="dim", bg="panel").pack(anchor="w")
+
+    def draw_off(self) -> None:
+        """Converting is off for every game: said once, with the switch, until the user says it is meant so."""
+        app, px = self.app, self.app.theme.px
+        card = app.card(self.box, pad=14)
+        card.pack(fill="x", pady=(0, px(8)))
+        app.button(card, "Switch on", lambda: self.set_convert(True, every=True), "Secondary", "Card.").pack(side="right", padx=(px(12), 0))
+        app.link(card, "Leave it so", self.leave_off, bg="panel", fg="dim").pack(side="right", padx=(px(12), 0))
+        lab = app.label(card, "New matches are not converted.", size=10, bg="panel", wrap=480)
+        lab.pack(side="left", fill="x", expand=True)
+
+    def leave_off(self) -> None:
+        s = load_settings(self.app.spec.id)
+        s[OFF_IS_FINE] = True
+        save_settings(self.app.spec.id, s)
+        self.redraw()
 
 
 def draw(app) -> None:

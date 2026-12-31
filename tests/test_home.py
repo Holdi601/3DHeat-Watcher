@@ -52,18 +52,49 @@ def test_the_start_page_says_how_it_stands(monkeypatch):
     def texts():
         return [str(w.cget("text")) for w in widgets(app.body) if "text" in w.keys() and str(w.cget("text"))]
 
+    def named(text):
+        return next(w for w in widgets(app.body) if "text" in w.keys() and str(w.cget("text")) == text)
+
+    def press(text):
+        named(text).invoke()
+
+    def click(text):
+        root.deiconify()  # Tk gives no event to a window that is not there
+        root.update()
+        named(text).event_generate("<Button-1>")
+
     try:
         app = gui.App(root, SPEC, update.Target(SPEC.repo, SPEC.id, SPEC.name, SPEC.version), gui.Model(SPEC), check_updates=False)
         assert isinstance(app.own_view, games_page.Question)
         app.own_view.later()
-        assert "Not watching" in texts() and "Start watching" in texts() and "Choose a folder" in texts() and "Nothing. Just play." not in texts()
+        assert "Not watching" in texts() and "Start watching" in texts() and "Choose a folder" in texts() and "Nothing. Just play." not in texts() and "Pause" not in texts()
         assert any(t.startswith("Nothing yet") for t in texts()) and "A watcher started elsewhere" not in texts()
         library.change({"setupDone": True})
         caught("a", "Counter-Strike 2", "cs2-demos", time.time() - 900)
         v = app.own_view
         assert v.stamp() != v.seen  # its next look shows it
         v.redraw()
-        assert "Nothing. Just play." in texts() and "Counter-Strike 2" in texts()
+        # Converting is off: the one thing that needs the user, with its switch, until they say it is meant so.
+        assert "New matches are not converted." in texts() and "Counter-Strike 2" in texts()
+        click("Leave it so")
+        assert "New matches are not converted." not in texts() and home_page.load_settings(SPEC.id)[home_page.OFF_IS_FINE]
+        # Nothing is asked and nothing watches: "just play" would be wrong.
+        assert "WHAT NEEDS YOU" not in texts() and "Nothing. Just play." not in texts()
+        home_page.save_settings(SPEC.id, {})
+        v.redraw()
+        press("Switch on")
+        assert "New matches are not converted." not in texts() and games_page.games.Rules().converting() is True
+        app.flash("")
+        # No walk through steps here; the page has its own row on the left instead, the way back from the others.
+        assert not app.steps_box.winfo_manager() and app.page_rows[""][1].cget("bg") == app.c("accent_fill")
+        app.show("own:games")
+        assert not app.steps_box.winfo_manager() and app.page_rows[""][1].cget("bg") == app.c("panel")
+        app.run = {"kind": "task", "title": "x", "ended": 1.0}
+        app.page = "done"
+        assert app._steps_wanted()
+        app.run = {}
+        app.show("choose")
+        v = app.own_view
         # The word of the moment stands inside the page, not under the window's frame.
         app.flash("It is done.", "good")
         assert "It is done." in texts() and not app.flash_label.cget("text")
@@ -75,10 +106,7 @@ def test_the_start_page_says_how_it_stands(monkeypatch):
         started = []
         monkeypatch.setattr(app, "start_task", lambda t: started.append(t.id))
         app.show("choose")
-        assert "Watching your games" in texts() and "Start watching" not in texts()
-        def press(text):
-            next(w for w in widgets(app.body) if "text" in w.keys() and str(w.cget("text")) == text).invoke()
-
+        assert "Watching your games" in texts() and "Start watching" not in texts() and "Nothing. Just play." in texts()
         press("Pause")
         assert started == ["stop"] and app.paused()
         # Paused: it says so, and that it stays so.
@@ -86,7 +114,7 @@ def test_the_start_page_says_how_it_stands(monkeypatch):
         v = app.own_view
         assert v.stamp() != v.seen
         v.redraw()
-        assert "Paused" in texts() and "Watch again" in texts() and any(t.startswith("Nothing is recorded. It stays paused") for t in texts())
+        assert "Paused" in texts() and "Watch again" in texts() and "Nothing. Just play." not in texts() and any(t.startswith("Nothing is recorded. It stays paused") for t in texts())
         press("Watch again")
         assert started.pop() == "run"
         # Watching in this window: it began by itself, which is said beside the button that pauses it.
@@ -96,11 +124,27 @@ def test_the_start_page_says_how_it_stands(monkeypatch):
         app.proc, app.run = None, {}
         app.show("choose")
         # A job with something to say first asks.
-        monkeypatch.setattr(app, "ask", lambda *a: False)
+        asked = []
+        monkeypatch.setattr(app, "ask", lambda title, *a: asked.append(title))  # no answer is a no
         job = next(t for t in SPEC.tasks if t.id == "ghpc-install")
         app.more_jobs(app.body, [job])
-        link = next(w for w in widgets(app.body) if "text" in w.keys() and str(w.cget("text")) == job.label)
-        link.event_generate("<Button-1>")
-        assert started == ["stop"]
+        click(job.label)
+        assert started == ["stop"] and asked == [job.label]
     finally:
         root.destroy()
+
+
+def test_the_dot_of_converting_is_green_only_when_it_is_on():
+    from heat3d_watch import games, held
+    from heat3d_watch.app import gui
+    from heat3d_watch.standalone_spec import _converting
+
+    def now():
+        c = _converting(config.load())
+        return c.label, gui.App._tone(c), c.ok
+
+    assert games.Rules().converting() is False and now() == ("New replays are not converted", "faint", True)
+    held.switch(True, "wot")
+    assert games.Rules().converting() is None and now() == ("Some new replays are converted", "faint", True)
+    held.switch(True, every=True)
+    assert games.Rules().converting() is True and now() == ("New replays are converted", "good", True)

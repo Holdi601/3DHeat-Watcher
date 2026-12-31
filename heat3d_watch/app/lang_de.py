@@ -136,6 +136,7 @@ TEXTS = {
     "Nothing is running": "Es läuft nichts",
     "Choose maps or a job first.": "Wähle zuerst Karten oder eine Aufgabe.",
     "Stop": "Stopp",
+    "Start page": "Startseite",
     "Cancel": "Abbrechen",
     "Show details": "Details zeigen",
     "Hide details": "Details ausblenden",

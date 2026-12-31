@@ -28,6 +28,8 @@ class Check:
     detail: str = ""
     #: What the narrow column on the left says; the label when empty.
     short: str = ""
+    #: Neither good nor bad, only told: something that is switched off.
+    neutral: bool = False
 
 
 @dataclass

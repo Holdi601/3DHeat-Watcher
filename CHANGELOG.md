@@ -14,6 +14,8 @@
 ### Details
 
 - The question before originals are deleted has the look of the window.
+- When converting is off, the start page says so once, with the button that switches it on. **Leave it so** makes the line
+  go for good.
 - `heat3d-watcher --background` starts it without its window.
 - A command whose caller was closed meanwhile ends by itself; it no longer leaves an error window behind.
 

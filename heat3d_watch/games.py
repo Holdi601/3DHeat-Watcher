@@ -199,6 +199,11 @@ class Rules:
         # The app's queue runs only once the library question is answered.
         return self.rule(g)["convert"] and (g not in queued or not self.answered())
 
+    def converting(self) -> bool | None:
+        """Whether new replays become matches: of every game, of none (False), or of some (None)."""
+        on = [self.rule(g)["convert"] for g in sorted({GAME_OF[a] for a in QUEUED})]
+        return True if all(on) else None if any(on) else False
+
     def queue_wanted(self, queued: set[str]) -> bool:
         return self.answered() and any(r["watch"] and r["convert"] for r in map(self.rule, queued))
 

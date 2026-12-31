@@ -43,7 +43,7 @@ itself. `heat3d-watcher --help` lists its commands; `heat3d-watcher heat3d-watch
 `heat3d-watcher <command>`) runs every command below unchanged. The 3DHeat app's Extractors panel can
 install and update it for you. See [Before you start](https://holdi601.github.io/3DHeat-Watcher/before-you-start.html).
 
-The window opens on its start page: whether it is watching, with one button to start or pause; what it caught last; and what needs you, for example replays that wait. Everything else is small below. The page **Games and replays** holds the switches per game. The window is dark or light, in English or German. On Windows the program opens only its window, with no console window; in a terminal it prints as usual, and `heat3d-watcher-cli.cmd` in the same folder makes the terminal wait for it and pass on its exit code.
+The window opens on its start page: whether it is watching, with one button to start or pause; what it caught last; and what needs you, for example that new matches are not converted, with the button that switches it on (**Leave it so** makes the line go for good). Everything else is small below. The page **Games and replays** holds the switches per game. The window is dark or light, in English or German. On Windows the program opens only its window, with no console window; in a terminal it prints as usual, and `heat3d-watcher-cli.cmd` in the same folder makes the terminal wait for it and pass on its exit code.
 
 While it records, an icon by the clock (Windows) says what it is recording; its menu opens the window, pauses or resumes the recording, or quits. Closing the window during a recording keeps it recording in the background.
 

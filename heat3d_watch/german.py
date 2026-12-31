@@ -31,6 +31,8 @@ TEXTS = {
     "Watching your games": "Deine Spiele werden beobachtet",
     "Not watching": "Beobachtet gerade nicht",
     "Watch again": "Weiter beobachten",
+    "New matches are not converted.": "Neue Matches werden nicht umgewandelt.",
+    "Leave it so": "So lassen",
     "Nothing is recorded. It stays paused, also the next time you open it.": "Es wird nichts aufgenommen. Die Pause bleibt, auch wenn du das Fenster später wieder öffnest.",
     "It begins by itself when you open this window. Press Pause to stop it: it then stays off until you start it again.":
         "Das beginnt von selbst, wenn du dieses Fenster öffnest. Drücke auf Pause, dann bleibt es aus, bis du es wieder startest.",
