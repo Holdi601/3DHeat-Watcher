@@ -2,17 +2,23 @@
 
 ## 1.6.1
 
-- **Updating the downloaded program works.** Up to 1.6.0 the command `update` laid the new version's source beside the
-  old program, which then called itself the new version, and on Windows the update from the window was fetched but
-  never put in place. If you have a downloaded program of version 1.6.0 or older, download this one once and replace
-  the folder; from then on it updates itself. Your recordings and settings stay.
-- The whole program is replaced now, by the release's checked package. The new version is started once before it takes
-  the old one's place; if anything goes wrong, the old one is put back and started again, and it says so. "Updated" is
-  said only when the new version runs. Files of yours in the program's folder stay.
+- **Updates now really install themselves.** Coming from 1.6.0 or older: download this version once by hand and
+  replace the folder; your recordings and settings stay.
+- **An update can no longer leave you without a Watcher.** The new version is tried first. If something goes wrong, the
+  old one comes back by itself and tells you.
+- **Your own files stay.** What you keep in the program's folder is still there after an update.
+- **Copies of replays are safer.** A replay that cannot be read just now is copied later and no longer holds up the
+  others, and no copy is ever written over another file.
+
+### Details
+
+- Windows: `update` and `--update` replace the whole program with the release's package, checked against its checksums
+  and started once before it takes the old one's place. The same version is not tried again by itself for a day after
+  it failed.
 - A program in the 3DHeat app's folder gets the new version beside the old one, as the app does it.
-- Replay copies: a replay that cannot be read just now is tried again later and does not hold up the others; a copy
-  is never written over a file that got its name meanwhile; and the game's own folder, named as a folder with copies,
-  does not count as one.
+- The release's source archive carries no `VERSION` file any more. A source folder downloaded as an archive (1.6.0 or
+  older) is replaced once by hand too; a git clone updates as before.
+- The game's own folder, named as a folder with copies, does not count as one.
 
 ## 1.6.0
 
