@@ -367,3 +367,11 @@ def test_an_app_from_before_the_queue_is_as_none(folder, monkeypatch):
     assert games.app() == exe
     monkeypatch.setattr(games, "file_version", lambda p: "0.2.0")  # an older app was put back since
     assert games.app() is None
+
+
+def test_a_test_writes_never_the_user_s_own_settings(tmp_path):
+    from heat3d_watch.app import paths
+    from heat3d_watch.config import load as settings
+
+    for p in (paths.settings_file("heat3d-watcher"), paths.data_dir(), library.data_dir(), settings().data_dir):
+        assert p.is_relative_to(tmp_path)
