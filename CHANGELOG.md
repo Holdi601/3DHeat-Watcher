@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.2
+
+- **Your matches count again.** When the Watcher converted a replay itself, without the 3DHeat app, the match was often
+  not found afterwards: Counter-Strike 2 and War Thunder said that it had failed, World of Tanks, World of Warships and
+  Squad left nothing at all. Now every one of them shows up with its map, score and events.
+- **What failed before is put right.** At the next start the Watcher finishes the Counter-Strike 2 and War Thunder
+  matches from the files it already has, and tries the replays of the other three games once more, if they still exist.
+- **Coming from 1.6.0 or older:** download this version once by hand and replace the folder; your recordings and
+  settings stay. From then on updates install themselves, and if one goes wrong, the old version comes back by itself.
+  Everything of 1.6.1 (below in the changelog) is in this version too.
+
+### Details
+
+- A converted match is read as loose files or as one `.3dheat` file, and its own table is never mixed up with the extra
+  tables beside it.
+
 ## 1.6.1
 
 - **Updates now really install themselves.** Coming from 1.6.0 or older: download this version once by hand and

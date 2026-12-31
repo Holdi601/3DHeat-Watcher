@@ -549,6 +549,28 @@ def write_table(folder: Path, axes: Axes, game: str, geo: dict[str, Any] | None 
     return out
 
 
+def reopen(folder: Path, meta: dict[str, Any]) -> Session:
+    """A session on disk as an object again, without its counts and statistics."""
+    a = meta.get("axes") or {}
+    try:
+        started = datetime.fromisoformat(meta["started"]).timestamp()
+    except (KeyError, ValueError):
+        started = folder.stat().st_mtime
+    known = {"format", "version", "watcher", "game", "adapter", "source", "multiplayer", "started", "ended",
+             "seconds", "axes", "events", "positions", "stats", "geo", "selfCheck"}
+    return Session(
+        game=meta.get("game", folder.parent.name),
+        adapter=meta.get("adapter", ""),
+        folder=folder,
+        axes=Axes(**{k: v for k, v in a.items() if k in Axes.__dataclass_fields__}),
+        source=meta.get("source", ""),
+        multiplayer=bool(meta.get("multiplayer")),
+        started=started,
+        meta={k: v for k, v in meta.items() if k not in known},
+        geo=meta.get("geo") if isinstance(meta.get("geo"), dict) else None,
+    )
+
+
 def recover(data: Path) -> list[Session]:
     """
     Sessions a killed watcher left open, finished now: ended at their last event,
@@ -567,26 +589,8 @@ def recover(data: Path) -> list[Session]:
         rows = read_rows(folder)
         if not rows and not (folder / RAW_LOG).exists():
             continue
-        a = meta.get("axes") or {}
-        axes = Axes(**{k: v for k, v in a.items() if k in Axes.__dataclass_fields__})
-        try:
-            started = datetime.fromisoformat(meta["started"]).timestamp()
-        except (KeyError, ValueError):
-            started = folder.stat().st_mtime
-        known = {"format", "version", "watcher", "game", "adapter", "source", "multiplayer", "started", "ended",
-                 "seconds", "axes", "events", "positions", "stats", "geo", "selfCheck"}
-        s = Session(
-            game=meta.get("game", folder.parent.name),
-            adapter=meta.get("adapter", ""),
-            folder=folder,
-            axes=axes,
-            source=meta.get("source", ""),
-            multiplayer=bool(meta.get("multiplayer")),
-            started=started,
-            stats=dict(meta.get("stats") or {}),
-            meta={k: v for k, v in meta.items() if k not in known},
-            geo=meta.get("geo") if isinstance(meta.get("geo"), dict) else None,
-        )
+        s = reopen(folder, meta)
+        s.stats = dict(meta.get("stats") or {})
         for r in rows:
             e = str(r.get("event", ""))
             s.counts[e] = s.counts.get(e, 0) + 1
@@ -604,7 +608,7 @@ def recover(data: Path) -> list[Session]:
         try:
             write_raw_table(folder)
             if rows:
-                write_table(folder, axes, s.game, geo=s.geo)
+                write_table(folder, s.axes, s.game, geo=s.geo)
         except (ImportError, OSError):
             pass
         if rows:

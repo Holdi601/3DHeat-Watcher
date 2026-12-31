@@ -53,7 +53,7 @@ itself: an external converter does (3DHeat War Thunder replay converter,
 `exporters/ext/warthunder-replay`, command `heat3d-wt-replay`), a project of
 its own. When the command is on PATH, or
 the package is installed or beside the watcher, each new replay is run through
-it into the session folder as `<map>/<match>.parquet` and `<match>.match.json`;
+it into the session folder as one file, `<map>/<match>.3dheat` (older converters: `<match>.parquet` and `<match>.match.json`);
 when it is not, the watcher says once how to install it and leaves the folder
 alone. What the converter reads, and what it does not, is in its README. The
 replay's author's line of the results - kills, ground kills, deaths, assists,

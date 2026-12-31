@@ -120,9 +120,11 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
-from ..session import Axes
+from .. import converters
+from ..session import Axes, Session, reopen
 from .base import Adapter, Context
 
 log = logging.getLogger("heat3d_watch")
@@ -263,9 +265,31 @@ class ReplayAdapter(Adapter):
                 st = f.stat()
                 self._seen[str(f)] = [st.st_size, st.st_mtime]
             self._save(ctx)
+        self._once_more(ctx)
         self._halt.clear()
         self._worker = threading.Thread(target=self._work, args=(ctx,), name=f"convert-{self.id}", daemon=True)
         self._worker.start()
+
+    def _once_more(self, ctx: Context) -> None:
+        """
+        Up to 1.6.1 a match with tables beside its own (World of Tanks, World of Warships, Squad) could not be read
+        after it was converted, and the replay counted as done. The log says which ones: they are new again, once.
+        """
+        done = self._state_path(ctx).with_suffix(".again")
+        if done.exists():
+            return
+        try:
+            log_text = (ctx.data / "watcher.log").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            log_text = ""
+        failed = set(re.findall(rf"{re.escape(self.id)}: could not convert (.+)", log_text))
+        again = [f for f in self._seen if Path(f).name in failed and Path(f).is_file()]
+        for f in again:
+            del self._seen[f]
+        if again:
+            log.info("%s: %d replay(s) that did not work before are tried again", self.id, len(again))
+            self._save(ctx)
+        done.write_text("tried again\n", encoding="utf-8")
 
     def poll(self, ctx: Context) -> None:
         now = time.time()
@@ -384,14 +408,13 @@ class Cs2Demos(ReplayAdapter):
                 env={**os.environ, "HEAT3D_NO_UPDATE": "1"},
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
-            summaries = sorted(session.folder.glob("*/*.match.json"))
-            if out.returncode != 0 or not summaries:
+            match = converters.match_in(session.folder)
+            if out.returncode != 0 or match is None:
                 session.event("replay_failed", file=path.name)
                 return
-            record_match(session, json.loads(summaries[0].read_text(encoding="utf-8")), signed_in_steam_ids())
-            tables = sorted(session.folder.glob("*/*.parquet"))
-            if tables:
-                count_events(session, tables[0])
+            record_match(session, match[0], signed_in_steam_ids())
+            if match[1] is not None:
+                count_events(session, match[1])
         finally:
             ctx.close(session)
 
@@ -436,7 +459,7 @@ def record_match(session, match: dict, me: set[str]) -> None:
             session.stat("won", 1 if won else 0)
 
 
-def count_events(session, table: Path) -> None:
+def count_events(session, table) -> None:
     """The converter's table's events, counted for the statistics without copying its rows."""
     import pyarrow.parquet as pq
 
@@ -580,15 +603,13 @@ class DotaReplays(ReplayAdapter):
             # given back when it ends.
             out = DOTA_REPLAY.run(["convert", str(path.resolve()), "-o", str((session.folder / "dota").resolve())])
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
-            summaries = sorted((session.folder / "dota").glob("*.match.json"))
-            if out.returncode != 0 or not summaries:
+            match = converters.match_in(session.folder / "dota")
+            if out.returncode != 0 or match is None:
                 session.event("replay_failed", file=path.name)
                 return
-            record_dota_match(session, json.loads(summaries[0].read_text(encoding="utf-8")), signed_in_steam_ids())
-            # The match's own table, not its units' or its combat log's (`<match>.units.parquet`, ...).
-            tables = sorted(t for t in (session.folder / "dota").glob("*.parquet") if t.name.count(".") == 1)
-            if tables:
-                count_events(session, tables[0])
+            record_dota_match(session, match[0], signed_in_steam_ids())
+            if match[1] is not None:  # the match's own table, not its units' or its combat log's
+                count_events(session, match[1])
         finally:
             ctx.close(session)
 
@@ -678,15 +699,13 @@ class DeadlockDemos(ReplayAdapter):
             # The external reader, in a process of its own: a whole match takes minutes and a few hundred megabytes.
             out = DEADLOCK.run(["convert", str(path.resolve()), "-o", str((session.folder / "deadlock").resolve())])
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
-            summaries = sorted((session.folder / "deadlock").glob("*.match.json"))
-            if out.returncode != 0 or not summaries:
+            match = converters.match_in(session.folder / "deadlock")
+            if out.returncode != 0 or match is None:
                 session.event("replay_failed", file=path.name)
                 return
-            record_deadlock_match(session, json.loads(summaries[0].read_text(encoding="utf-8")), signed_in_steam_ids())
-            # The match's own table, not its units' or its sidecars (`<match>.units.parquet`, ...).
-            tables = sorted(t for t in (session.folder / "deadlock").glob("*.parquet") if t.name.count(".") == 1)
-            if tables:
-                count_events(session, tables[0])
+            record_deadlock_match(session, match[0], signed_in_steam_ids())
+            if match[1] is not None:  # the match's own table, not its units' or its combat log's
+                count_events(session, match[1])
         finally:
             ctx.close(session)
 
@@ -924,14 +943,13 @@ class WarThunderReplays(ReplayAdapter):
                 timeout=3600,
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
-            summaries = sorted(session.folder.glob("*/*.match.json"))
-            if out.returncode != 0 or not summaries:
+            match = converters.match_in(session.folder)
+            if out.returncode != 0 or match is None:
                 session.event("replay_failed", file=path.name)
                 return
-            record_wt_match(session, json.loads(summaries[0].read_text(encoding="utf-8")))
-            tables = sorted(session.folder.glob("*/*.parquet"))
-            if tables:
-                count_events(session, tables[0])
+            record_wt_match(session, match[0])
+            if match[1] is not None:
+                count_events(session, match[1])
         finally:
             ctx.close(session)
 
@@ -1090,14 +1108,13 @@ class WargamingReplays(ReplayAdapter):
                 env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
-            summaries = sorted(session.folder.glob("*/*.match.json"))
-            if out.returncode != 0 or not summaries:
+            match = converters.match_in(session.folder)
+            if out.returncode != 0 or match is None:
                 session.event("replay_failed", file=path.name)
                 return
-            record_wargaming_match(session, json.loads(summaries[0].read_text(encoding="utf-8")))
-            tables = sorted(session.folder.glob("*/*.parquet"))
-            if tables:
-                count_events(session, tables[0])
+            record_wargaming_match(session, match[0])
+            if match[1] is not None:
+                count_events(session, match[1])
         finally:
             ctx.close(session)
 
@@ -1279,14 +1296,13 @@ class SquadDemos(ReplayAdapter):
                 timeout=3600,
             )
             session.meta["converter"] = (out.stdout + out.stderr).strip()[-2000:]
-            summaries = sorted(session.folder.glob("*/*.match.json"))
-            if out.returncode != 0 or not summaries:
+            match = converters.match_in(session.folder)
+            if out.returncode != 0 or match is None:
                 session.event("replay_failed", file=path.name)
                 return
-            record_squad_match(session, json.loads(summaries[0].read_text(encoding="utf-8")))
-            tables = sorted(session.folder.glob("*/*.parquet"))
-            if tables:
-                count_events(session, tables[0])
+            record_squad_match(session, match[0])
+            if match[1] is not None:
+                count_events(session, match[1])
         finally:
             ctx.close(session)
 
@@ -1340,3 +1356,36 @@ RECORD = {
     "wows-replays": record_wargaming_match,
     "squad-demos": record_squad_match,
 }
+
+
+def mend(data: Path) -> list[Session]:
+    """
+    Up to 1.6.1 a match that its converter wrote as one `.3dheat` file was not found, and its session says
+    `replay_failed` although the match lies in its folder. Such a session is finished from that file, so nothing is
+    converted again and a replay the game has deleted meanwhile is not needed. Returns them, for the statistics.
+    """
+    out: list[Session] = []
+    for at in sorted((data / "sessions").glob("*/*/meta.json")):
+        try:
+            meta = json.loads(at.read_text(encoding="utf-8"))
+            if meta.get("adapter") not in RECORD or "replay_failed" not in (meta.get("events") or {}) or not meta.get("ended"):
+                continue
+            folder = at.parent
+            if next(folder.rglob("*.match.json"), None) is not None:  # loose files were found: it failed for a reason
+                continue
+            match = converters.match_in(folder)
+            if match is None:
+                continue
+            s = reopen(folder, meta)
+            s.ended = datetime.fromisoformat(meta["ended"]).timestamp()
+            RECORD[s.adapter](s, match[0])
+            if match[1] is not None:
+                count_events(s, match[1])
+            log_file = folder / "events.jsonl"
+            lines = log_file.read_text(encoding="utf-8").splitlines(keepends=True)
+            log_file.write_text("".join(x for x in lines if '"event":"replay_failed"' not in x), encoding="utf-8")
+            s.write_meta()
+            out.append(s)
+        except Exception:  # noqa: BLE001 - one session that cannot be read does not stop the next
+            log.exception("%s could not be finished", at.parent.name)
+    return out

@@ -80,7 +80,8 @@ No Git is needed.
    lands in `%LOCALAPPDATA%\3DHeat\Watcher`: one folder per sitting,
    `sessions\<game>\<date>_<source>\`, with `heat.parquet` (the rows with a
    position), `events.jsonl` and `meta.json`; converted replays write their
-   table and `<match>.match.json` there too. `python -m heat3d_watch stats`
+   table and `<match>.match.json` there too, or one `<match>.3dheat`
+   file that holds both. `python -m heat3d_watch stats`
    prints the totals per game.
 4. Open it in the [3DHeat viewer](https://github.com/Holdi601/3DHeat#quick-start):
    download the viewer (**Code -> Download ZIP**, unpack) and double-click
@@ -88,7 +89,7 @@ No Git is needed.
    missing and opens Chrome or Edge at `http://127.0.0.1:5273`. There,
    **Source -> Files...** and pick a session's `heat.parquet` (or drop it on
    the Source panel); it opens with nothing to set. A replay's
-   `<match>.match.json` goes in the **Match** tab's **Load match files...**.
+   `<match>.match.json` or `<match>.3dheat` goes in the **Match** tab's **Load match files...**.
 
 When a new release is out, the watcher says so when it starts and offers to
 update the folder from the release (`python -m heat3d_watch update` does the
@@ -162,7 +163,8 @@ Everything goes to `%LOCALAPPDATA%\3DHeat\Watcher` (set `HEAT3D_WATCH_HOME`, or
   - `meta.json` - the game, the source, the axes and units, the counts and the
     statistics of the sitting
   - `heat.raw.parquet` - everything the source sent, kept whole (live feeds);
-    converted replays write their table, `<match>.match.json` and sidecars here
+    converted replays write their table, `<match>.match.json` and sidecars here, or
+    all of them in one `<match>.3dheat` file
 - `watcher.sqlite` - the statistics of every session, in three plain tables
   (`sessions`, `events`, `stats`) any SQL tool or spreadsheet reads
 - `watcher.log` - what the watcher did

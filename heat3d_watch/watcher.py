@@ -291,20 +291,25 @@ class Watcher:
             self.shutdown()
 
     def recover(self) -> None:
-        """Finish the sessions a watcher that was killed left open."""
+        """Finish the sessions a watcher that was killed left open, and those whose converted match was not found."""
         from . import db
+        from .adapters.replays import mend
         from .session import recover
 
         finished = recover(self.settings.data_dir)
-        if not finished:
+        mended = mend(self.settings.data_dir)
+        if not finished and not mended:
             return
         con = db.connect(self.settings.data_dir)
         try:
-            for s in finished:
+            for s in finished + mended:
                 db.record(con, s)
         finally:
             con.close()
-        log.info("finished %d session(s) left open by an earlier run", len(finished))
+        if finished:
+            log.info("finished %d session(s) left open by an earlier run", len(finished))
+        if mended:
+            log.info("finished %d replay session(s) whose converted match was not found before", len(mended))
 
     def shutdown(self) -> None:
         for runner in self.active.values():

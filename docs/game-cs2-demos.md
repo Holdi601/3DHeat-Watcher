@@ -52,8 +52,8 @@ to `<CS2>/game/csgo/`. Each is converted with this repository's own CS2
 converter (3DHeat CS2, github.com/Holdi601/3DHeat-CS2: every player's position, look direction, health and
 money every eighth tick; kills, deaths, damage, grenades, plants and defuses
 where they happened; rounds, score, economy) into the session folder, as the
-`<map>/<match>.parquet` table and `<match>.match.json` summary the viewer's heat
-and match tabs read. The match's scoreboard becomes the session's statistics:
+one file `<map>/<match>.3dheat` with the table and the match summary the viewer's heat
+and match tabs read (older converters: `<match>.parquet` and `<match>.match.json`). The match's scoreboard becomes the session's statistics:
 for the player whose Steam account is signed in on this machine (from Steam's
 `loginusers.vdf`) under its plain names - kills, deaths, assists, ADR, KAST,
 headshot percentage, opening kills, clutches - and the score and rounds.
