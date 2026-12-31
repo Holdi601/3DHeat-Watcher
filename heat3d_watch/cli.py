@@ -450,9 +450,38 @@ def cmd_open(args: argparse.Namespace, s: Settings) -> int:
 
 
 def cmd_update(args: argparse.Namespace, s: Settings) -> int:
+    from .app import update as app_update
+
+    if app_update.frozen():
+        return update_program(args.check)
     import heat3d_update.__main__ as up
 
     return up.main(["--check"] if args.check else [])
+
+
+def update_program(check: bool) -> int:
+    """The standalone program: replaced as a whole by the release's package for this system (app/update.py)."""
+    import heat3d_update
+
+    from .app import update as app_update
+
+    t = heat3d_update.target()
+    release = app_update.latest(t, use_cache=False)
+    if release is None:
+        print(f"No release found (this is {t.version}); offline, or nothing published yet.")
+        return 0
+    if not app_update.is_newer(release.version, t.version):
+        print(f"Up to date: {t.version}.")
+        return 0
+    print(f"{release.version} is out (this is {t.version}): {release.url}")
+    if check:
+        return 0
+    try:
+        print(app_update.apply(t, release))
+    except RuntimeError as e:
+        print(f"Not updated: {e}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def cmd_config(args: argparse.Namespace, s: Settings) -> int:

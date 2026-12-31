@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.6.1
 
-- The program's own update on Windows works again: started from its own folder, or below a folder with a letter like
-  `ü` in its name, the new version was fetched but never put in place, and the program did not start again. What you
-  keep in the program's folder (matches written beside it) stays there. A folder the update may not write to is said,
-  and the program goes on.
+- **Updating the downloaded program works.** Up to 1.6.0 the command `update` laid the new version's source beside the
+  old program, which then called itself the new version, and on Windows the update from the window was fetched but
+  never put in place. If you have a downloaded program of version 1.6.0 or older, download this one once and replace
+  the folder; from then on it updates itself. Your recordings and settings stay.
+- The whole program is replaced now, by the release's checked package. The new version is started once before it takes
+  the old one's place; if anything goes wrong, the old one is put back and started again, and it says so. "Updated" is
+  said only when the new version runs. Files of yours in the program's folder stay.
+- A program in the 3DHeat app's folder gets the new version beside the old one, as the app does it.
 - Replay copies: a replay that cannot be read just now is tried again later and does not hold up the others; a copy
   is never written over a file that got its name meanwhile; and the game's own folder, named as a folder with copies,
   does not count as one.

@@ -26,6 +26,8 @@ app_update = importlib.import_module(f"{PKG}.app.update")
 app_paths = importlib.import_module(f"{PKG}.app.paths")
 app_spec = importlib.import_module(f"{PKG}.app.spec")
 app_manifest = importlib.import_module(f"{PKG}.app.manifest")
+app_hidden = importlib.import_module(f"{PKG}.app.hidden")
+app_hidden.guard()  # no window of a test on the user's screen
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +102,20 @@ def test_real_spec_cli(capsys):
     doc = json.loads(out)
     assert code == 0 and doc["id"] == spec.id
     assert app_entry.main(spec, ["--gui-selftest"]) == 0
+
+
+def test_windows_of_tests_stay_off_the_users_screen(monkeypatch):
+    """A test's window once stood on the desktop and said a newer version was ready."""
+    tkinter = pytest.importorskip("tkinter")
+    assert not app_hidden.visible() and os.environ[app_hidden.ENV] == "1"
+    code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); import importlib; e = importlib.import_module({PKG + '.app.entry'!r})\n"
+            f"h = importlib.import_module({PKG + '.app.hidden'!r}); s = importlib.import_module({CFG['spec']!r}).SPEC\n"
+            "before = h.visible(); e.main(s, ['--version']); print(before, h.visible())")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert r.stdout.split()[-2:] == [str(sys.platform == "win32"), "False"], r.stderr  # a program a test starts, too
+    monkeypatch.setattr(app_hidden, "visible", lambda: True)
+    with pytest.raises(AssertionError, match="user's desktop"):
+        tkinter.Tk()
 
 
 def test_install_that_gains_a_map(tmp_path, capsys):
@@ -375,31 +391,160 @@ def test_an_update_into_a_folder_it_may_not_write_is_said(tmp_path, monkeypatch)
         U.apply(U.Target("x/y", "tool", "Tool", "1.0.0"), release, log=lambda s: None)
 
 
+def _swap_in_a_process(tmp_path, here, new, staging):
+    """`_swap` in a process of its own that ends, started from the program's folder as a double click does. Returns the
+    note on how it went (`.failed` when the old program was put back)."""
+    code = (f"import sys, time; sys.path.insert(0, {str(ROOT)!r})\n"
+            f"from pathlib import Path; from {app_update.__name__} import _swap, Target, Release\n"
+            f"held = open({str(here / '_internal' / 'version')!r})\n"
+            f"_swap(Target('x/y', 'heat3d-x', 'X', '1.0.0'), Release('2.0.0', 'v2.0.0', '', ''), Path({str(here)!r}),\n"
+            f"      Path({str(new)!r}), Path({str(staging)!r}), None)\n"
+            "time.sleep(1)")
+    env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "data"), XDG_DATA_HOME=str(tmp_path / "data"))
+    subprocess.run([sys.executable, "-c", code], cwd=here, check=True, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    until = time.time() + 60
+    while time.time() < until and staging.exists():
+        time.sleep(0.2)
+    assert not staging.exists()
+    return sorted(p.name for p in (tmp_path / "data").rglob("*.pending.json*"))
+
+
 @pytest.mark.parametrize("name", ["plain", "J\u00fcrgen 100% & Co"])
-def test_an_update_swaps_the_folder_and_keeps_what_is_the_users(tmp_path, name):
-    """Started from its own folder, as a double click does, while the program still runs; with matches written beside it."""
+def test_an_update_swaps_the_program_and_keeps_what_is_the_users(tmp_path, name):
+    """While the program still runs; with matches written beside it."""
     here, staging = tmp_path / name / "heat3d-x", tmp_path / name / ".heat3d-x-new"
     new = staging / "heat3d-x"
     for d, v in ((here, "1"), (new, "2")):
         (d / "_internal").mkdir(parents=True)
         (d / "_internal" / "version").write_text(v)
+        (d / "plugin.json").write_text(v)
+    (new / "added.txt").write_text("2")
     (here / "_internal" / "gone").write_text("only the old version had it")
     (here / "Matches").mkdir()
     (here / "Matches" / "z\u00fcrich.3dheat").write_text("mine")
     (here / "J\u00f6rg.dem").write_text("mine too")
-    code = (f"import sys, time; sys.path.insert(0, {str(ROOT)!r})\n"
-            f"from pathlib import Path; from {app_update.__name__} import _swap\n"
-            f"held = open({str(here / '_internal' / 'version')!r})\n"
-            f"_swap(Path({str(here)!r}), Path({str(new)!r}), Path({str(staging)!r}), None, [])\n"
-            "time.sleep(1)")
-    subprocess.run([sys.executable, "-c", code], cwd=here, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    until = time.time() + 30
-    while time.time() < until and (staging.exists() or len(list((tmp_path / name).iterdir())) > 1):
-        time.sleep(0.2)
+    assert _swap_in_a_process(tmp_path, here, new, staging) == ["heat3d-x.pending.json"]
     assert [p.name for p in (tmp_path / name).iterdir()] == ["heat3d-x"]
     assert (here / "_internal" / "version").read_text() == "2" and not (here / "_internal" / "gone").exists()
+    assert (here / "plugin.json").read_text() == "2" and (here / "added.txt").read_text() == "2"
     assert (here / "Matches" / "z\u00fcrich.3dheat").read_text() == "mine"
     assert (here / "J\u00f6rg.dem").read_text() == "mine too"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="files in use")
+def test_an_update_that_cannot_finish_puts_the_old_program_back(tmp_path):
+    here, staging = tmp_path / "heat3d-x", tmp_path / ".heat3d-x-new"
+    new = staging / "heat3d-x"
+    for d, v in ((here, "1"), (new, "2")):
+        (d / "_internal").mkdir(parents=True)
+        (d / "_internal" / "version").write_text(v)
+        (d / "plugin.json").write_text(v)
+    (new / "added.txt").write_text("2")
+    with open(here / "plugin.json"):  # another program has it open the whole time
+        assert _swap_in_a_process(tmp_path, here, new, staging) == ["heat3d-x.pending.json.failed"]
+    assert (here / "_internal" / "version").read_text() == "1" and (here / "plugin.json").read_text() == "1"
+    assert sorted(p.name for p in here.iterdir()) == ["_internal", "plugin.json"]
+
+
+def _program(tmp_path, monkeypatch, here, *, plugin_old="{}", plugin_new="{}"):
+    """A packaged copy in `here` and its release 2.0.0, both made up."""
+    U = app_update
+    exe = "heat3d-x" + (".exe" if os.name == "nt" else "")
+    name = U.asset_name("heat3d-x", "2.0.0")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.delenv("HEAT3D_MANAGED", raising=False)
+    monkeypatch.delenv("HEAT3D_AUTO_UPDATE", raising=False)
+    monkeypatch.setattr(U, "RESULT", "")
+    monkeypatch.setattr(U, "AUTO_THIS_RUN", False)
+    here.mkdir(parents=True)
+    (here / exe).write_text("1")
+    (here / "plugin.json").write_text(plugin_old)
+    monkeypatch.setattr(U.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(U.sys, "executable", str(here / exe))
+    monkeypatch.setattr(U, "_get", lambda url, **k: b"blob" if url == "blob" else f"{hashlib.sha256(b'blob').hexdigest()}  {name}".encode())
+
+    def unpack(blob, n, into, top):
+        (into / top).mkdir(parents=True)
+        (into / top / exe).write_text("2")
+        (into / top / "plugin.json").write_text(plugin_new)
+        return into / top
+
+    monkeypatch.setattr(U, "unpack", unpack)
+    return (U.Target("x/y", "heat3d-x", "X", "1.0.0"),
+            U.Release("2.0.0", "v2.0.0", "", "", assets={name: {"url": "blob"}, "SHA256SUMS": {"url": "sums"}}), exe)
+
+
+def test_a_new_version_that_does_not_start_changes_nothing_and_is_not_tried_again_at_once(tmp_path, monkeypatch):
+    U = app_update
+    here = tmp_path / "heat3d-x"
+    t, release, exe = _program(tmp_path, monkeypatch, here)
+    U.set_auto("heat3d-x", True)
+    assert U.auto_wanted("heat3d-x", "2.0.0")
+    with pytest.raises(RuntimeError, match="does not start on this computer.*nothing was changed"):
+        U.apply(t, release, restart_args=[], log=lambda s: None)
+    assert (here / exe).read_text() == "1" and [p.name for p in tmp_path.iterdir() if p.name != "data"] == ["heat3d-x"]
+    assert not U.auto_wanted("heat3d-x", "2.0.0") and U.auto_wanted("heat3d-x", "2.0.1") and U.auto_enabled("heat3d-x")
+    assert U.arrived(t) == ""
+
+
+def test_the_new_version_must_say_that_it_is_the_new_version(tmp_path, monkeypatch):
+    import types
+
+    for said, good in ((b"heat3d-x 2.0.0\r\n", True), (b"heat3d-x 1.0.0\n", False), (b"", False)):
+        monkeypatch.setattr(app_update.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=said, returncode=0))
+        if good:
+            app_update._prove(tmp_path / "x", "heat3d-x", "2.0.0")
+        else:
+            with pytest.raises(RuntimeError, match="nothing was changed"):
+                app_update._prove(tmp_path / "x", "heat3d-x", "2.0.0")
+
+
+def test_in_the_apps_folder_the_new_version_gets_its_own_folder(tmp_path, monkeypatch):
+    U = app_update
+    root = tmp_path / "extractors" / "heat3d-x"
+    here = root / "1.0.0" / "heat3d-x"
+    t, release, exe = _program(tmp_path, monkeypatch, here)
+    (root / "current").write_text("1.0.0")
+    monkeypatch.setattr(U, "_prove", lambda *a: None)
+    assert U.apply(t, release, log=lambda s: None) == "updated to 2.0.0"
+    assert (root / "current").read_text() == "2.0.0" and sorted(p.name for p in root.iterdir()) == ["1.0.0", "2.0.0", "current"]
+    assert (here / exe).read_text() == "1" and (root / "2.0.0" / "heat3d-x" / exe).read_text() == "2"
+    with pytest.raises(RuntimeError, match="has version 2.0.0 already"):
+        U.apply(t, release, log=lambda s: None)
+    # The new program tells how it went, once.
+    monkeypatch.setattr(U.sys, "executable", str(root / "2.0.0" / "heat3d-x" / exe))
+    new = U.Target("x/y", "heat3d-x", "X", "2.0.0")
+    assert U.arrived(new, runs=False) == "" and U._note("heat3d-x").exists()  # started, but its window is not open yet
+    assert U.arrived(new) == "Updated to version 2.0.0."
+    U.RESULT = ""
+    assert U.arrived(new) == ""
+
+
+def test_a_version_the_installed_app_cannot_run_is_left_to_the_app(tmp_path, monkeypatch):
+    U = app_update
+    root = tmp_path / "extractors" / "heat3d-x"
+    here = root / "1.0.0" / "heat3d-x"
+    t, release, exe = _program(tmp_path, monkeypatch, here, plugin_old='{"app": "0.9.0"}', plugin_new='{"app": "1.2.0"}')
+    (root / "current").write_text("1.0.0")
+    monkeypatch.setattr(U, "_prove", lambda *a: None)
+    with pytest.raises(RuntimeError, match="needs a newer 3DHeat"):
+        U.apply(t, release, log=lambda s: None)
+    assert sorted(p.name for p in root.iterdir()) == ["1.0.0", "current"]
+
+
+def test_the_old_program_says_that_the_update_failed_and_does_not_repeat_it(tmp_path, monkeypatch):
+    U = app_update
+    here = tmp_path / "heat3d-x"
+    t, release, exe = _program(tmp_path, monkeypatch, here)
+    U.set_auto("heat3d-x", True)
+    note = U._write_note(t, release, here, here)
+    assert U.arrived(t) == "" and note.exists()  # still being put in place
+    note.rename(U._failed_note(note))
+    assert U.arrived(t, runs=False).startswith("The update to 2.0.0 did not work. This is still version 1.0.0")
+    assert not U.auto_wanted("heat3d-x", "2.0.0")
+    U.RESULT = ""
+    assert U.arrived(t) == ""
 
 
 def test_update_asks_unless_auto(tmp_path, monkeypatch, capsys):

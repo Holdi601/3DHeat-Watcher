@@ -188,6 +188,16 @@ class Watcher:
     def games_running(self) -> bool:
         return any(not self.adapters[a].always for a in self.active)
 
+    def say_updated(self) -> None:
+        """The first start after an update says how it went (app/update.py `arrived`)."""
+        from .app import update as app_update
+
+        if app_update.RESULT:
+            from .notify import notify
+
+            log.info("%s", app_update.RESULT)
+            notify("3DHeat Watcher", app_update.RESULT)
+
     def maybe_update(self) -> None:
         """
         A newer release, while no game is running: announced once; installed
@@ -213,7 +223,7 @@ class Watcher:
             return
         from .notify import notify
 
-        if not app_update.auto_enabled(target.tool_id) or (app_update.managed() and app_update.frozen()):
+        if not app_update.auto_wanted(target.tool_id, release.version) or (app_update.managed() and app_update.frozen()):
             if self.announced != release.version:
                 self.announced = release.version
                 log.info("%s", app_update.notice(target, release))
@@ -259,6 +269,7 @@ class Watcher:
         the way a game ending would - their sessions closed and counted.
         """
         log.info("watching; data in %s", self.settings.data_dir)
+        self.say_updated()
         self.recover()
         if self.settings.live and not once:
             from .live import hub

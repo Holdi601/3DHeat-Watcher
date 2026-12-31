@@ -317,8 +317,10 @@ respond quickly and remove anything on request.
 hours, never holding it up for more than a few seconds), says when a newer
 version is out with its notes, and asks before it updates (update now, later, or skip this
 version; by itself only when you chose automatic updates): a clone with `git pull` when it has no
-local changes, a downloaded copy by replacing its files from the release archive,
-after checking the archive is the version it claims. Your own files - recordings,
+local changes, the standalone program by its new package (checked, and started once before it
+takes the old one's place), a downloaded source copy by replacing its files from the release archive,
+after checking the archive is the version it claims. Programs up to 1.6.0 could not replace themselves:
+[download the new package once](https://holdi601.github.io/3DHeat-Watcher/updates.html#a-program-that-was-updated-by-version-160-or-older). Your own files - recordings,
 settings, exports - are never touched. To update on request: `python -m heat3d_watch update`.
 `HEAT3D_NO_UPDATE=1` switches the check off.
 

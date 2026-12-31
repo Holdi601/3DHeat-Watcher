@@ -61,12 +61,18 @@ class Release:
     archive: str
 
 
+def frozen() -> bool:
+    """The standalone program: its modules lie inside the executable, not in ROOT."""
+    return bool(getattr(sys, "frozen", False))
+
+
 def installed_version() -> str:
-    try:
-        return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    except OSError:
-        pass
-    # A copy without the VERSION file (the standalone program): the package's own version stands in.
+    if not frozen():
+        try:
+            return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+    # The standalone program is what it was built as; a copy without the VERSION file says its package's version.
     try:
         from heat3d_watch import __version__
 
@@ -169,6 +175,9 @@ def is_checkout() -> bool:
 
 def apply(release: Release) -> str:
     """Bring this copy to `release`. Returns what was done; raises RuntimeError when it cannot."""
+    if frozen():
+        # The source laid beside the executable would change nothing but the version it claims to be.
+        raise RuntimeError("the standalone program is replaced by its package, not by the source (`update` does that)")
     if is_checkout():
         status = _git("status", "--porcelain", "--untracked-files=no")
         if status.returncode != 0:
@@ -207,11 +216,31 @@ def _replace_from_archive(release: Release) -> str:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(z.read(name))
             staged = Path(tmp)
-            version = (staged / "VERSION").read_text(encoding="utf-8").strip() if (staged / "VERSION").exists() else ""
+            version = _version_of(staged)
             if parse(version) != parse(release.version):
                 raise RuntimeError(f"the archive is version {version or '?'}, not {release.version}")
             _sync(staged, ROOT)
+            (ROOT / "VERSION").write_text(release.version + "\n", encoding="utf-8")
     return f"updated to {release.version} from the release archive"
+
+
+def _version_of(source: Path) -> str:
+    """
+    What a release's source says it is. GitHub's archives carry no VERSION file (.gitattributes): standalone
+    programs up to 1.6.0 laid such an archive beside their executable, stayed the old program and called
+    themselves the new version. Without the file they refuse it and stay as they are.
+    """
+    import re
+
+    try:
+        return (source / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    try:
+        m = re.search(r'^__version__ = "([^"]+)"', (source / "heat3d_watch" / "__init__.py").read_text(encoding="utf-8"), re.M)
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
 
 
 def _sync(src: Path, dst: Path) -> None:

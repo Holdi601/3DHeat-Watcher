@@ -12,11 +12,15 @@ each game gives.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
-#: The tools' version: the repository's VERSION file, which the updater compares with releases
-#: (the same number, for a copy without that file: a pip install or the standalone program).
-try:
-    __version__ = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
-except OSError:
-    __version__ = "1.6.0"
+__version__ = "1.6.1"
+#: A checkout or a downloaded copy of the source says its version in the repository's VERSION file (the same number,
+#: tests/test_core.py), which the updater compares with releases. The standalone program is the version it was built
+#: as, whatever file lies beside it.
+if not getattr(sys, "frozen", False):
+    try:
+        __version__ = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        pass

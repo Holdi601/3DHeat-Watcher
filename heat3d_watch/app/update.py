@@ -276,8 +276,23 @@ def install_dir() -> Path:
     return Path(sys.executable).resolve().parent
 
 
+def app_folder(here: Path) -> Path | None:
+    """The tool's folder in the 3DHeat app's extractors (`<id>/current` names the version, `<id>/<version>/<id>/`
+    holds the program), when this copy lies there; None elsewhere."""
+    root = here.parent.parent
+    if (root / "current").is_file() and root.name == here.name and here.parent.name[:1].isdigit():
+        return root
+    return None
+
+
 def apply(target: Target, release: Release, *, restart_args: list[str] | None = None, log=print) -> str:
-    """Bring this copy to `release`. Returns what was done; raises RuntimeError when it cannot."""
+    """
+    Bring this copy to `release`. Returns what was done; raises RuntimeError when it cannot, and then nothing has
+    changed. A standalone copy is replaced as a whole: the release's package for this system is fetched, checked,
+    laid beside this copy and started once (`--version`); only a program that says it is the new version takes the
+    old one's place. On Windows that happens when this process has ended, so the answer says what will be;
+    `arrived` tells the next start how it went.
+    """
     if not frozen():
         if target.apply_source is None:
             raise RuntimeError(f"update from {release.url}")
@@ -289,6 +304,16 @@ def apply(target: Target, release: Release, *, restart_args: list[str] | None = 
     sums_asset = release.assets.get("SHA256SUMS")
     if not asset or not sums_asset:
         raise RuntimeError(f"release {release.version} has no {name} for this system")
+    here = install_dir()
+    kept = app_folder(here)
+    base = kept or here.parent
+    if kept is not None and _read(kept / "current") == release.version:
+        raise RuntimeError(f"3DHeat has version {release.version} already: start it from there")
+    if os.name == "nt" and kept is None:
+        others = _others_running(here)
+        if others:
+            raise RuntimeError(f"{target.name} is still running ({others} more): close its windows, and the icon by the "
+                               "clock, then update")
     ua = f"{target.tool_id}-updater"
     try:
         sums = parse_sums(_get(sums_asset["url"], ua=ua, timeout=DOWNLOAD_TIMEOUT, accept="application/octet-stream").decode("utf-8", "replace"))
@@ -298,75 +323,309 @@ def apply(target: Target, release: Release, *, restart_args: list[str] | None = 
         raise RuntimeError(f"download failed: {e}") from e
     verify(blob, name, sums, asset.get("digest", ""))
     log("checksum verified")
-    here = install_dir()
-    staging = here.parent / f".{target.tool_id}-{release.version}-new"
+    staging = base / f".{target.tool_id}-{release.version}-new"
     shutil.rmtree(staging, ignore_errors=True)
     try:
-        new = unpack(blob, name, staging, target.tool_id)
-    except OSError as e:  # a folder this account may not write to, a full drive
+        try:
+            new = unpack(blob, name, staging, target.tool_id)
+        except OSError as e:  # a folder this account may not write to, a full drive
+            raise RuntimeError(f"{base}: {e.strerror or e}") from e
+        exe = new / (target.tool_id + (".exe" if os.name == "nt" else ""))
+        if not exe.is_file():
+            raise RuntimeError("the archive holds no executable")
+        if kept is not None and _needs_app(new) != _needs_app(here):
+            raise RuntimeError(f"version {release.version} needs a newer 3DHeat: update it in the app, under Extractors")
+        log("trying the new version")
+        try:
+            _prove(exe, target.tool_id, release.version)
+        except RuntimeError:
+            _failed(target.tool_id, release.version)
+            raise
+        try:
+            if kept is not None:
+                _switch(target, release, here, new, staging, kept, restart_args)
+            else:
+                _swap(target, release, here, new, staging, restart_args)
+        except OSError as e:
+            raise RuntimeError(f"{here}: {e.strerror or e}") from e
+    except RuntimeError:
         shutil.rmtree(staging, ignore_errors=True)
-        raise RuntimeError(f"{here.parent}: {e.strerror or e}") from e
-    exe = new / (target.tool_id + (".exe" if os.name == "nt" else ""))
-    if not exe.is_file():
-        shutil.rmtree(staging, ignore_errors=True)
-        raise RuntimeError("the archive holds no executable")
-    try:
-        _swap(here, new, staging, exe if restart_args is not None else None, restart_args or [])
-    except OSError as e:
-        raise RuntimeError(f"{here}: {e.strerror or e}") from e
+        raise
+    if restart_args is not None:
+        return f"version {release.version} is ready, starting it"
+    if os.name == "nt" and kept is None:
+        return f"version {release.version} is ready and takes its place when this program has ended"
     return f"updated to {release.version}"
 
 
-def _swap(here: Path, new: Path, staging: Path, restart: Path | None, args: list[str]) -> None:
-    """The new version's folder in the place of the old one. What else lies in it (matches written beside the program) stays."""
-    old = here.parent / f".{here.name}-old-{int(time.time())}"
-    if os.name != "nt":
-        os.replace(here, old)  # a running program's files may be renamed on POSIX
+def _read(p: Path) -> str:
+    try:
+        return p.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def _needs_app(folder: Path) -> str:
+    """The version of the 3DHeat app a copy asks for (its plugin.json)."""
+    try:
+        return str(json.loads(_read(folder / "plugin.json") or "{}").get("app") or "")
+    except (ValueError, AttributeError):
+        return ""
+
+
+def _clean_env() -> dict:
+    """For a packaged program started by another one: PyInstaller must not hand it this program's folder."""
+    return dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+
+
+def _prove(exe: Path, tool_id: str, version: str) -> None:
+    """The new program starts on this computer and says it is the new version; RuntimeError otherwise."""
+    try:
+        r = subprocess.run([str(exe), "--version"], env=dict(_clean_env(), HEAT3D_NO_UPDATE="1"), cwd=tempfile.gettempdir(),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=180,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        said = r.stdout.decode("utf-8", "replace").split()
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"version {version} does not start on this computer; nothing was changed") from None
+    except OSError as e:
+        raise RuntimeError(f"version {version} does not start on this computer ({e.strerror or e}); "
+                           "nothing was changed") from e
+    if said[:2] != [tool_id, version]:
+        raise RuntimeError(f"version {version} does not start on this computer (exit code {r.returncode}); "
+                           "nothing was changed")
+
+
+def _others_running(here: Path) -> int:
+    """Windows: how many other processes run a program from `here` (their files cannot be replaced)."""
+    import ctypes
+    from ctypes import wintypes
+
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    pids = (wintypes.DWORD * 8192)()
+    got = wintypes.DWORD()
+    if not k.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
+        return 0
+    inside = os.path.normcase(str(here)) + os.sep
+    n = 0
+    for pid in pids[: got.value // 4]:
+        if not pid or pid == os.getpid():
+            continue
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION: its name only
+        if not h:
+            continue
+        buf = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buf))
+        if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            n += os.path.normcase(buf.value).startswith(inside)
+        k.CloseHandle(h)
+    return n
+
+
+# How an update went is told by the next start: `<id>.pending.json` names the version that was put in place and its
+# folder. The new program takes the note away when it has started. The Windows script renames it to `.failed` when it
+# had to put the old program back.
+
+
+def _note(tool_id: str) -> Path:
+    return paths.data_dir() / "update-check" / f"{tool_id}.pending.json"
+
+
+def _write_note(target: Target, release: Release, was: Path, to: Path) -> Path:
+    p = _note(target.tool_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    _failed_note(p).unlink(missing_ok=True)
+    p.write_text(json.dumps({"from": target.version, "to": release.version, "was": str(was), "dir": str(to), "at": time.time()}),
+                 encoding="utf-8")
+    return p
+
+
+def _failed_note(p: Path) -> Path:
+    return p.with_name(p.name + ".failed")
+
+
+def _failed(tool_id: str, version: str) -> None:
+    s = load_settings(tool_id)
+    s["failed_update"] = {"version": version, "at": time.time()}
+    save_settings(tool_id, s)
+
+
+def auto_wanted(tool_id: str, version: str) -> bool:
+    """Automatic updates are on, and this version did not fail on this computer within the last day (a program that
+    comes back after a failed update must not try the same again at once, and again)."""
+    if not auto_enabled(tool_id):
+        return False
+    f = load_settings(tool_id).get("failed_update")
+    try:
+        return not (f and f["version"] == version and time.time() - float(f["at"]) < 86400)
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+#: How the last update went, in one sentence, when this start is the first after it (`arrived`).
+RESULT = ""
+
+
+def arrived(target: Target, runs: bool = True) -> str:
+    """How the last update went, told by the first start after it ("" at any other), and the note of it taken away.
+    A window calls this twice: at its first line with `runs` False (a failed update is known before anything looks
+    for updates again), and once it is open: only that says that the new version runs."""
+    global RESULT
+    if not frozen():
+        return ""
+    p = _note(target.tool_id)
+    here = str(install_dir())
+    for f, failed in ((p, False), (_failed_note(p), True)):
         try:
-            os.replace(new, here)
+            n = json.loads(_read(f) or "null")
+            if not n or here not in (n["dir"], n["was"]):
+                continue
+            if not failed and target.version != n["to"] and time.time() - float(n["at"]) < 600:
+                continue  # being put in place right now
+            if target.version == n["to"] and not runs:
+                continue
+            f.unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if target.version == n["to"]:
+            RESULT = f"Updated to version {target.version}."
+        elif target.version == n["from"]:
+            _failed(target.tool_id, n["to"])
+            RESULT = f"The update to {n['to']} did not work. This is still version {target.version}, and it runs as before."
+    return RESULT
+
+
+def _swap(target: Target, release: Release, here: Path, new: Path, staging: Path, restart: list[str] | None) -> None:
+    """What the new version brings in the place of the old one's files, one entry of the folder after the other;
+    anything else in it (matches written beside the program) stays where it is."""
+    note = _write_note(target, release, here, here)
+    old = staging / "old"
+    old.mkdir()
+    # Folders first: they hold the files a running program keeps open.
+    names = [(p.name, os.path.lexists(here / p.name)) for p in sorted(new.iterdir(), key=lambda p: (p.is_file(), p.name))]
+    exe = here / Path(sys.executable).name
+    if os.name != "nt":
+        done = []
+        try:
+            for n, had in names:  # a running program's files may be renamed on POSIX
+                if had:
+                    os.replace(here / n, old / n)
+                done.append((n, had))
+                os.replace(new / n, here / n)
         except OSError:
-            os.replace(old, here)
+            for n, had in reversed(done):
+                if os.path.lexists(here / n) and not os.path.lexists(new / n):
+                    os.replace(here / n, new / n)
+                if had:
+                    os.replace(old / n, here / n)
+            note.unlink(missing_ok=True)
             raise
-        for f in list(old.iterdir()):
-            if not os.path.lexists(here / f.name):
-                os.replace(f, here / f.name)
-        shutil.rmtree(old, ignore_errors=True)
-        shutil.rmtree(staging, ignore_errors=True)
         if restart is not None:
-            os.execv(str(here / restart.name), [str(here / restart.name), *args])
+            _start_anew(staging, exe, restart)
+        shutil.rmtree(staging, ignore_errors=True)
         return
+    move, back = [], []
+    for n, had in names:
+        if had:  # the first one waits until this process has ended
+            move += [_mv(here / n, old / n, 10 if move else 120), f"if exist {_q(here / n)} goto back"]
+        move += [_mv(new / n, here / n), f"if exist {_q(new / n)} goto back"]
+        back[:0] = [*([f"if exist {_q(old / n)} ("] if had else []),
+                    f"if exist {_q(here / n)} {_mv(here / n, new / n)}",
+                    *([f"if not exist {_q(here / n)} {_mv(old / n, here / n)}", ")"] if had else [])]
+    probe = names[0][0]
+    _script(note, staging, move=move, back=back, start=exe if restart is not None else None, args=restart or [], again=exe,
+            unused=[_mv(here / probe, new / probe, 1), f"if exist {_q(here / probe)} goto done"],
+            keep=old, cwd=here)
 
-    # Windows keeps the running program's files locked: a small script takes the folder once this process has ended.
-    def q(v) -> str:
-        return '"' + str(v).replace("%", "%%") + '"'
 
+def _switch(target: Target, release: Release, here: Path, new: Path, staging: Path, root: Path, restart: list[str] | None) -> None:
+    """In the 3DHeat app's folder: the new version in its own folder, then `current` names it (as the app does it)."""
+    place = root / release.version
+    note = _write_note(target, release, here, place / here.name)
+    held = staging / "current"
+    shutil.copyfile(root / "current", held)
+    ready = staging / "v"
+    ready.mkdir()
+    os.replace(new, ready / here.name)
+    if place.exists():
+        os.replace(place, staging / "leftover")
+    os.replace(ready, place)
+    tmp = root / ".current"
+    tmp.write_text(release.version, encoding="utf-8")
+    os.replace(tmp, root / "current")
+    exe = place / here.name / Path(sys.executable).name
+    if restart is None:
+        shutil.rmtree(staging, ignore_errors=True)
+        return
+    if os.name != "nt":
+        _start_anew(staging, exe, restart)
+        return
+    _script(note, staging, move=[], back=[f"move /y {_q(held)} {_q(root / 'current')} >NUL 2>&1"], start=exe, args=restart,
+            again=here / exe.name, unused=[_mv(place, staging / "bad", 1), f"if exist {_q(place)} goto done"], keep=None,
+            cwd=place / here.name)
+
+
+def _start_anew(staging: Path, exe: Path, args: list[str]) -> None:
+    """POSIX: the old files go, and this process becomes the new program."""
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        os.execve(str(exe), [str(exe), *args], _clean_env())
+    except OSError:
+        pass  # the new version is in place; the next start runs it
+
+
+# ---- the script that works on Windows once this process has ended
+
+
+def _q(v) -> str:
+    return '"' + str(v).replace("%", "%%") + '"'
+
+
+_WAIT = r"%SystemRoot%\System32\ping.exe -n 2 127.0.0.1 >NUL"
+
+
+def _mv(a: Path, b: Path, tries: int = 10) -> str:
+    """Move within one drive, tried again each second while something (a virus scanner) holds it."""
+    return f"for /L %%i in (1,1,{tries}) do if exist {_q(a)} (move {_q(a)} {_q(b)} >NUL 2>&1 || {_WAIT})"
+
+
+def _script(note: Path, staging: Path, *, move: list[str], back: list[str], start: Path | None, args: list[str], again: Path,
+            unused: list[str], keep: Path | None, cwd: Path) -> None:
+    """
+    `move` puts the new version in place and `start` is started; the program takes `note` away when it runs. If a step
+    of `move` fails, or the new program has not said so in a while and is not running (`unused` ends the script when
+    it is), `back` restores the old one, which starts `again`: whatever happens, a program that ran runs again.
+    """
+    try:
+        inside = Path(os.getcwd()).is_relative_to(install_dir())
+    except OSError:
+        inside = True
+    folder = cwd if inside else os.getcwd()
+    rest = " ".join(_q(a) for a in args)
+    lines = ["@echo off", r"%SystemRoot%\System32\chcp.com 65001 >NUL", *move]
+    if start is not None:
+        lines += [f'start "" /D {_q(folder)} {_q(start)} {rest}',
+                  f"for /L %%i in (1,1,60) do if exist {_q(note)} {_WAIT}",
+                  f"if not exist {_q(note)} goto done", *unused]
+    else:
+        lines.append("goto done")
+    lines += [":back", *back, f"move /y {_q(note)} {_q(_failed_note(note))} >NUL 2>&1"]
+    if keep is not None:  # an old file that could not be put back is not thrown away
+        lines += [f"rmdir {_q(keep)} 2>NUL", f"if exist {_q(keep)} goto again"]
+    lines += [f"rmdir /s /q {_q(staging)} 2>NUL", ":again"]
+    if start is not None:
+        lines.append(f'start "" /D {_q(folder if inside is False else again.parent)} {_q(again)} {rest}')
+    lines += ["goto end", ":done", f"rmdir /s /q {_q(staging)} 2>NUL", ":end", '(goto) 2>nul & del "%~f0"']
     script = Path(tempfile.gettempdir()) / f"heat3d-swap-{os.getpid()}.cmd"
-    lines = [
-        "@echo off",
-        r"%SystemRoot%\System32\chcp.com 65001 >NUL",
-        "set n=0",
-        ":wait",
-        f"move {q(here)} {q(old)} >NUL 2>&1 && goto moved",
-        "set /a n+=1",
-        "if %n% geq 120 goto end",
-        r"%SystemRoot%\System32\ping.exe -n 2 127.0.0.1 >NUL",
-        "goto wait",
-        ":moved",
-        f"move {q(new)} {q(here)} >NUL 2>&1 || (move {q(old)} {q(here)} >NUL 2>&1 & goto end)",
-        # Only what the new version brings itself goes with the old one; the rest was the user's.
-        f"""for /f "delims=" %%F in ('dir /b /a {q(old)}') do if exist {q(here)[:-1]}\\%%F" (rmdir /s /q {q(old)[:-1]}\\%%F" 2>NUL & del /f /q /a {q(old)[:-1]}\\%%F" 2>NUL) else move {q(old)[:-1]}\\%%F" {q(here)} >NUL 2>&1""",
-        f"rmdir {q(old)} 2>NUL",
-        ":end",
-        f"rmdir /s /q {q(staging)} 2>NUL",
-    ]
-    if restart is not None:
-        lines.append(f'start "" /D {q(os.getcwd())} {q(here / restart.name)} {" ".join(q(a) for a in args)}')
-    lines.append('(goto) 2>nul & del "%~f0"')
     script.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8", newline="")
     # A console of its own that nobody sees (without one its programs would each open a window), and not in the
     # program's folder, which could not be moved then.
-    subprocess.Popen([os.environ.get("COMSPEC") or "cmd", "/c", str(script)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True,
-                     cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen([os.environ.get("COMSPEC") or "cmd", "/c", str(script)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                     close_fds=True, cwd=tempfile.gettempdir(), env=_clean_env(),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ----------------------------------------------------------------- the CLI
@@ -392,7 +651,7 @@ def startup(target: Target, *, ask: bool | None = None) -> None:
               file=sys.stderr)
         return
     print(f"[{target.tool_id}] " + notice(target, release), file=sys.stderr)
-    if auto_enabled(target.tool_id):
+    if auto_wanted(target.tool_id, release.version):
         _apply_and_restart(target, release)
         return
     if ask is None:

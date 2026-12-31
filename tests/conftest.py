@@ -10,6 +10,10 @@ for p in (ROOT,):
     if str(p) not in sys.path:
         sys.path.append(str(p))
 
+from heat3d_watch.app import hidden  # noqa: E402
+
+hidden.guard()  # no window of a test on the user's screen
+
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):

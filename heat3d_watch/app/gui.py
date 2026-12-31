@@ -27,7 +27,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import paths, update
+from . import hidden, paths, update
 from .manifest import game_status
 from .spec import Spec, Task, game_folders, load_settings, save_settings, standard_checks
 from .theme import BRAND_BAR, HeatBar, Theme, app_id, badge, dot, dpi_aware, load_png, mix, title_bar
@@ -180,6 +180,7 @@ def selftest(spec: Spec, target: update.Target) -> int:
     try:
         import tkinter as tk
 
+        hidden.use()
         root = tk.Tk()
         root.withdraw()
     except Exception as e:  # no display (CI on Linux without X): the model is what is tested
@@ -203,8 +204,12 @@ def run(spec: Spec, target: update.Target) -> int:
     app_id(spec.id)
     root = tk.Tk()
     root.withdraw()
-    App(root, spec, target, Model(spec))
+    app = App(root, spec, target, Model(spec))
     root.deiconify()
+    root.update()
+    went = update.arrived(target)  # the first start after an update: this window is the proof that it works
+    if went:
+        app.flash(went, "good" if went.startswith("Updated") else "warn", 30)
     root.mainloop()
     return 0
 
@@ -1705,7 +1710,7 @@ class App:
         if update.managed():
             self.flash(f"Version {r.version} is out. Update it in 3DHeat: Extractors.", "accent", 20)
             return
-        if update.auto_enabled(self.spec.id):
+        if update.auto_wanted(self.spec.id, r.version):
             self.apply_update(r)
             return
         win, body = self.dialog("Update available")
@@ -1743,7 +1748,7 @@ class App:
             try:
                 msg = update.apply(self.target, r, restart_args=[] if update.frozen() else None,
                                    log=lambda s: self.events.put(("say", s)))
-                self.events.put(("say", msg + (" Restarting…" if update.frozen() else " Start the tool again.")))
+                self.events.put(("say", (msg[:1].upper() + msg[1:]) + ("…" if update.frozen() else ". Start the tool again.")))
                 if update.frozen():
                     self.events.put(("quit", None))
             except RuntimeError as e:
