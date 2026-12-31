@@ -10,8 +10,9 @@ New replays are taken in by the app's own queue. With the app open it does that
 by itself; with the app closed the watcher starts it without a window
 (`3dheat-app --library-intake`, the companion), and what it converts still counts
 in the watcher's statistics. Without the app, or before the user has said where the
-library should be, the replay adapters convert into the sessions folder as they
-always did, and originals are never moved or deleted.
+library should be, the replay adapters convert into the sessions folder, and
+originals are never moved or deleted. Off means off in every case; what arrives
+then is counted and offered (`held.py`).
 """
 
 from __future__ import annotations
@@ -192,10 +193,11 @@ class Rules:
 
     def converts_itself(self, adapter, queued: set[str]) -> bool:
         """Whether a replay adapter converts its game's files into the sessions folder."""
-        if adapter.id not in QUEUED or not self.answered():
+        if adapter.id not in QUEUED:
             return True
         g = game_of(adapter)
-        return self.rule(g)["convert"] and g not in queued
+        # The app's queue runs only once the library question is answered.
+        return self.rule(g)["convert"] and (g not in queued or not self.answered())
 
     def queue_wanted(self, queued: set[str]) -> bool:
         return self.answered() and any(r["watch"] and r["convert"] for r in map(self.rule, queued))

@@ -65,9 +65,74 @@ def use() -> bool:
     return True
 
 
+def own_folder(path) -> bool:
+    """Whether a path lies in what 3DHeat keeps for this user, or in the user's settings, whatever the environment says."""
+    try:
+        p = os.path.normcase(os.path.abspath(os.fsdecode(path)))
+    except (TypeError, ValueError):
+        return False
+    home = os.path.expanduser("~")
+    if sys.platform == "win32":
+        tops = [(os.path.join(home, "AppData", "Local"), ("3dheat", "io.github.holdi601")), (os.path.join(home, "AppData", "Roaming"), ("",))]
+    else:
+        ours = ("3dheat", "io.github.holdi601")
+        tops = [(os.path.join(home, *d), ours) for d in ((".local", "share"), (".config",), ("Library", "Application Support"))]
+    for top, names in tops:
+        top = os.path.normcase(top) + os.sep
+        if p.startswith(top) and p[len(top):].lower().startswith(names):
+            return True
+    return False
+
+
+_wrote: list[str] = []  # what a test tried to change there; not empty: guarding, and the run fails
+
+
+def keep_out() -> None:
+    """
+    From now on this program cannot change anything in the user's own folders: trying is an error, and where the
+    code swallows that error the run still ends as failed. (Tests once changed the language and look of the real window.)
+    """
+    if getattr(sys, "_heat3d_kept_out", False):
+        return
+    sys._heat3d_kept_out = True
+    writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+    # Event -> which of its arguments are paths that change.
+    changes = {"os.mkdir": 1, "os.rename": 2, "os.remove": 1, "os.rmdir": 1, "os.link": 2, "os.symlink": 2, "os.truncate": 1, "os.utime": 1,
+               "sqlite3.connect": 1}
+
+    def look(event: str, args: tuple) -> None:
+        if event == "open":
+            path, mode, flags = args
+            if not (set(mode) & set("wax+") if isinstance(mode, str) else (flags or 0) & writes):
+                return
+            paths = (path,)
+        elif event in changes:
+            paths = args[:changes[event]]
+        else:
+            return
+        for p in paths:
+            if isinstance(p, (str, bytes, os.PathLike)) and own_folder(p):
+                _wrote.append(f"{event} {p}")
+                raise AssertionError(f"a test changes the user's own folder: {event} {p} (app/hidden.py `keep_out`)")
+
+    def end() -> None:
+        if _wrote:
+            print("tests tried to change the user's own folders:", *_wrote, sep="\n  ", file=sys.stderr, flush=True)
+            os._exit(1)
+
+    import atexit
+
+    atexit.register(end)
+    sys.addaudithook(look)
+
+
 def guard() -> None:
-    """For tests: `use()`, and from now on a window on the user's desktop is an error instead of a window."""
+    """
+    For tests: `use()`, and from now on a window on the user's desktop is an error instead of a window, and so is
+    writing into the user's own 3DHeat folders (`keep_out`).
+    """
     use()
+    keep_out()
     try:
         import tkinter
     except ImportError:

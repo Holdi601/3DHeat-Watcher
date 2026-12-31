@@ -58,6 +58,11 @@ matches right away or not, what becomes of the original replay afterwards, and t
 does what the default on top says until you change it there; **Back to the default** takes that back. A game
 switched off is not recorded and not converted; what is there already stays as it is.
 
+While **Convert new replays right away** is off, no replay is converted. When new ones wait, the page says so in one
+line, with a button for one game and one for every game; what waited is converted too. You need not have chosen a
+library folder for that: until you do, the matches go to the watcher's own `sessions` folder, and the page names it.
+Without the window, `python -m heat3d_watch convert` shows how it stands and `convert --on` switches it on.
+
 The 3DHeat app's Library shows the same settings, and with the app on this computer it is its queue that turns
 replays into matches, also while the app is closed: the watcher then starts it without a window and at low
 priority. Originals are moved or deleted by that queue only, after it has checked the match; without the app

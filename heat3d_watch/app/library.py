@@ -207,12 +207,12 @@ def _lock(seconds: float = 10.0):
         f.close()
 
 
-def change(patch: dict) -> dict:
-    """Changes only what `patch` names; gives the settings as they are now."""
+def change(patch: dict, now: int | None = None) -> dict:
+    """Changes only what `patch` names; gives the settings as they are now. `now` (ms): since when what comes on counts."""
     with _lock():
         old = _load() or {}
         new = merge(old, patch)
-        new["replays"] = settle(new.get("replays") or {}, old.get("replays") or {}, int(time.time() * 1000))
+        new["replays"] = settle(new.get("replays") or {}, old.get("replays") or {}, int(time.time() * 1000) if now is None else now)
         if new.get("root"):
             new["gameFolders"] = {**GAME_FOLDERS, **(new.get("gameFolders") or {})}
         p = file()

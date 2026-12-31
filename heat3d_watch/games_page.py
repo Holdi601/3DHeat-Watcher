@@ -14,7 +14,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from . import games
+from . import config, games, held
 from .app import library
 
 ID = "games"
@@ -115,7 +115,7 @@ def about(text: str, suggested: bool = False) -> str:
 
 def choose(root: str | None, convert: bool) -> None:
     """The answer to the question, into the settings; `root` None: the folders as they are."""
-    patch: dict = {"setupDone": True, "replays": {"default": {"convert": convert}}}
+    patch: dict = {"setupDone": True}
     if root is not None:
         why = problem(root)
         if why:
@@ -134,6 +134,7 @@ def choose(root: str | None, convert: bool) -> None:
             if before and not old.get("previous"):
                 patch["previous"] = {"folders": before, "byId": not old.get("root")}
     library.change(patch)
+    held.switch(convert)
 
 
 # ---------------------------------------------------------------------- what a row says
@@ -170,6 +171,14 @@ def patch_of(game: str | None, key: str, value) -> dict:
     return {"replays": {"default": {key: value}} if game is None else {"games": {game: {key: value}}}}
 
 
+def waiting_words(waiting: dict[str, dict], names: dict[str, str]) -> str:
+    """The line about replays that came while converting is off."""
+    n = sum(h["count"] for h in waiting.values())
+    what = f"{n:,} new replays are" if n != 1 else "1 new replay is"
+    return f"{what} not converted, because converting is switched off: " + \
+        ", ".join(f"{names.get(g, g)} ({h['count']:,})" for g, h in sorted(waiting.items(), key=lambda x: -x[1]["count"])) + "."
+
+
 def back_to_default(game: str) -> dict:
     """A game follows the default again; the folders the user gave it stay."""
     return {"replays": {"games": {game: {"watch": None, "convert": None, "after": None, "output": None, "copy": None}}}}
@@ -185,6 +194,7 @@ class View:
         self.app = app
         self.adapters = list(load().values())
         self.rules = games.Rules()
+        self.data = config.load().data_dir
         self.box = app.frame(app.body)
         self.box.pack(fill="both", expand=True)
         self.watch()
@@ -197,7 +207,7 @@ class View:
 
     def stamp(self) -> tuple:
         out = []
-        for f in (library.file(), games.folder() / "games.json"):
+        for f in (library.file(), games.folder() / "games.json", held._file(self.data)):
             try:
                 st = f.stat()
                 out.append((st.st_mtime_ns, st.st_size))
@@ -221,9 +231,46 @@ class View:
     def redraw(self) -> None:
         raise NotImplementedError
 
+    def set_convert(self, on: bool, game: str | None = None, every: bool = False) -> bool:
+        """The switch for converting; on, it says where the matches go."""
+        to = None
+
+        def do() -> None:
+            nonlocal to
+            held.switch(on, game, every)
+            to = held.where(game)
+
+        ok = self.save(do)
+        if ok and on:
+            self.app.flash(f"Converting is on. The matches go to {to}", "good", 20)
+        return ok
+
+    def draw_waiting(self, parent) -> None:
+        """What came while converting is off, with the switch: one line, nothing while nothing waits."""
+        waiting = held.report(self.rules, self.data)
+        if not waiting:
+            return
+        app, px = self.app, self.app.theme.px
+        names = {games.game_of(a): games.NAMES.get(games.game_of(a), a.game) for a in self.adapters}
+        card = app.card(parent, pad=12)
+        card.pack(fill="x", pady=(0, px(8)))
+        app.button(card, "Switch on for every game", lambda: self.set_convert(True, every=True), "Primary", "Card.").pack(side="right", padx=(px(8), 0))
+        if len(waiting) == 1:
+            g = next(iter(waiting))
+            app.button(card, "Only this game", lambda: self.set_convert(True, g), "Secondary", "Card.").pack(side="right", padx=(px(12), 0))
+        text = app.frame(card, "panel")
+        text.pack(side="left", fill="x", expand=True)
+        for s, fg in ((waiting_words(waiting, names), "warn"), (f"Switched on, the matches go to {held.where()}", "dim")):
+            lab = app.label(text, s, size=9.5, fg=fg, bg="panel", wrap=560)
+            lab.pack(anchor="w")
+            app.autowrap(lab, text, px(4))
+
     def change(self, patch: dict) -> bool:
+        return self.save(lambda: library.change(patch))
+
+    def save(self, do) -> bool:
         try:
-            library.change(patch)
+            do()
         except OSError as e:
             self.app.flash(f"Not saved: {e}", "bad")
             return False
@@ -262,8 +309,9 @@ class Question(View):
         bar = app.action_bar(self.box)
         app.button(bar, "OK", self.done, "Primary", big=True).pack(side="right")
         app.primary = self.done
-        app.button(bar, "Not now", lambda: app.show("choose"), "Ghost").pack(side="right", padx=(0, px(8)))
+        app.button(bar, "Not now", self.later, "Ghost").pack(side="right", padx=(0, px(8)))
         app.label(bar, "You can change all of this later, for each game too.", size=9.5, fg="dim").pack(side="left")
+        self.draw_waiting(self.box)
         options = [("root", "One folder for everything", "With a folder for each game and each map: Matches, Levels and Originals."),
                    ("existing", "Use the folders I already have", "Everything stays where it is.")]
         if self.kind.get() == "existing":
@@ -303,6 +351,11 @@ class Question(View):
         card.pack(fill="x", pady=(px(4), 0))
         ttk.Checkbutton(card, text="Turn new replays into matches right away (your original replays stay where they are)",
                         variable=self.convert, style="Card.TCheckbutton", cursor="hand2").pack(anchor="w")
+
+    def later(self) -> None:
+        """No answer now: the games can be set without it, and their page asks again."""
+        self.app.library_later = True
+        self.app.show("choose")
 
     def done(self) -> None:
         try:
@@ -363,11 +416,16 @@ class Games(View):
         app, px = self.app, self.app.theme.px
         self.has_app = games.app() is not None
         default = library.default_rule(self.rules.all().get("replays") or {})
+        self.held = held.report(self.rules, self.data)
+        self.draw_waiting(self.head)
+        if not self.rules.answered():
+            self.draw_unanswered()
         self.draw_default(default)
         rows = games.rows(self.adapters)
-        found = [r for r in rows if r.get("found")]
-        rest = [r for r in rows if not r.get("found")]
-        for title, some in (("ON THIS COMPUTER", found), ("OTHER GAMES", rest)):
+        waits = [r for r in rows if r["id"] in self.held]
+        found = [r for r in rows if r.get("found") and r not in waits]
+        rest = [r for r in rows if not r.get("found") and r not in waits]
+        for title, some in (("NEW REPLAYS WAIT HERE", waits), ("ON THIS COMPUTER", found), ("OTHER GAMES", rest)):
             if some:
                 app.label(self.list, title, size=8, weight="bold", fg="faint").pack(anchor="w", pady=(px(10), px(4)))
             for r in some:
@@ -410,13 +468,30 @@ class Games(View):
             ttk.Radiobutton(row, text=text, value=value, variable=v, state=state, style="Card.TRadiobutton", cursor="hand2",
                             command=lambda: command(v.get())).pack(side="left", padx=(0, px(12)))
 
+    def draw_unanswered(self) -> None:
+        """The question where the library should be was put off: the matches go to the watcher's folder till then."""
+        app, px = self.app, self.app.theme.px
+        card = app.card(self.head, pad=12)
+        card.pack(fill="x", pady=(0, px(8)))
+
+        def ask() -> None:
+            app.library_later = False
+            app.show(app.page)
+
+        app.button(card, "Choose a folder", ask, "Secondary", "Card.").pack(side="right", padx=(px(12), 0))
+        text = app.frame(card, "panel")
+        text.pack(side="left", fill="x", expand=True)
+        lab = app.label(text, f"You have not chosen a folder for your library yet. Until then, matches go to {held.where()}", size=9.5, fg="dim", bg="panel", wrap=560)
+        lab.pack(anchor="w")
+        app.autowrap(lab, text, px(4))
+
     def draw_default(self, d: dict) -> None:
         app, px = self.app, self.app.theme.px
         card = app.card(self.head, pad=14)
         card.pack(fill="x")
         app.label(card, "Default for every game", size=10.5, weight="bold", bg="panel").pack(anchor="w", pady=(0, px(6)))
         self.check(card, "Watch games", d["watch"], lambda on: self.change(patch_of(None, "watch", on))).pack(anchor="w")
-        self.check(card, "Convert new replays right away", d["convert"], lambda on: self.change(patch_of(None, "convert", on))).pack(anchor="w")
+        self.check(card, "Convert new replays right away", d["convert"], self.set_convert).pack(anchor="w")
         self.after(card, d["after"], lambda v: self.change(patch_of(None, "after", v)), delete=False)
         self.check(card, "Keep a copy of the replays of games that delete them by themselves", d["copy"],
                    lambda on: self.change(patch_of(None, "copy", on))).pack(anchor="w", pady=(px(6), 0))
@@ -445,6 +520,11 @@ class Games(View):
         if own:
             app.label(head, "own settings", size=8.5, fg="accent", bg="panel").pack(side="right", padx=(px(8), 0))
         bits = [f"{g[k]} {w}" for k, w in (("waiting", "waiting"), ("doubtful", "to look at"), ("failed", "failed")) if g.get(k)]
+        button = None
+        if g["id"] in self.held:
+            bits = [f"{self.held[g['id']]['count']:,} not converted"]
+            button = app.button(head, "Switch on", lambda: self.set_convert(True, g["id"]), "Secondary", "Card.")
+            button.pack(side="right", padx=(px(8), 0))
         if bits:
             app.label(head, ", ".join(bits), size=9, fg="warn" if g.get("failed") or g.get("doubtful") else "dim",
                       bg="panel").pack(side="right")
@@ -455,7 +535,8 @@ class Games(View):
             self.reveal()
 
         for w in (head, *head.winfo_children()):
-            w.bind("<Button-1>", toggle)
+            if w is not button:
+                w.bind("<Button-1>", toggle)
         if is_open:
             self.draw_open(card, g, rule, own)
 
@@ -467,7 +548,7 @@ class Games(View):
         box.pack(fill="x", padx=(px(23), 0), pady=(px(8), px(2)))
         self.check(box, "Watch this game", rule["watch"], lambda on: self.change(patch_of(id, "watch", on))).pack(anchor="w")
         if g.get("files"):
-            c = self.check(box, "Convert new replays right away", rule["convert"], lambda on: self.change(patch_of(id, "convert", on)))
+            c = self.check(box, "Convert new replays right away", rule["convert"], lambda on: self.set_convert(on, id))
             c.pack(anchor="w")
             if not rule["watch"]:
                 c.state(["disabled"])
@@ -550,4 +631,4 @@ class Games(View):
 
 
 def draw(app) -> None:
-    app.own_view = Question(app) if first() else Games(app)
+    app.own_view = Question(app) if first() and not getattr(app, "library_later", False) else Games(app)

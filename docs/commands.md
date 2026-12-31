@@ -25,6 +25,7 @@ python -m heat3d_watch <command> [options]
 | [`stats`](#stats) | totals per game, or the tables as CSV |
 | [`table`](#table) | rebuild a session's `heat.parquet` from its `events.jsonl` |
 | [`replays`](#replays) | convert the replays already on disk |
+| [`convert`](#convert) | whether new replays are converted by themselves, per game |
 | [`dota-replay`](#dota-replay) | download a public Dota 2 match's replay by its id |
 | [`dota-map`](#dota-map) | the Dota 2 map from your install as a 3D level, by the separate 3DHeat Dota tool |
 | [`update`](#update) | update to the newest release |
@@ -234,6 +235,21 @@ so does a `folder` that does not exist. An adapter that cannot run here (3DHeat 
 reader not installed) prints why - where to get the reader and how to install it - and exits with
 code 1. IL-2's Tacview tracks are not in the list: that adapter converts every
 finished track it finds by itself.
+
+## convert
+
+```bash
+python -m heat3d_watch convert [game] [--on | --off]
+```
+
+Shows for each game with replays whether new ones are converted by themselves and where the matches go. `--on` and
+`--off` are the switch *Convert new replays right away* of the window and the app: for one game (`cs2`, `dota2`,
+`deadlock`, `warthunder`, `wot`, `wows`, `squad`), or without one for all of them. Replays that came while it was off
+are converted once it is on.
+
+```text
+cs2         off  2 new replay(s) wait; `convert cs2 --on` converts them
+```
 
 ## dota-replay
 

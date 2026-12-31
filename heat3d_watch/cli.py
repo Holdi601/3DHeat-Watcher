@@ -9,6 +9,7 @@
     stats      totals per game; --game for one, --csv DIR to write the tables out
     table      rebuild a session's heat.parquet from its events.jsonl
     replays    convert the replays already on disk for one adapter (or a folder of them)
+    convert    whether new replays are converted by themselves, per game (--on, --off)
     dota-replay  download a public Dota 2 match's replay by its id (--convert to convert it now)
     dota-map   the Dota 2 map as a level (.glb), made by the 3DHeat-Ext-Dota converter when installed
     update     update the tools to the newest release (--check to only ask)
@@ -251,6 +252,30 @@ def cmd_replays(args: argparse.Namespace, s: Settings) -> int:
     _logging(s, args.verbose)
     n = a.convert_existing(Context(s, s.data_dir), folder)
     print(f"{a.id}: converted {n} replay(s); `sessions --game` lists them")
+    return 0
+
+
+def cmd_convert(args: argparse.Namespace, s: Settings) -> int:
+    """Whether new replays are converted by themselves: how it stands per game, on, or off."""
+    from . import games, held
+
+    known = sorted({games.GAME_OF[a] for a in games.QUEUED})
+    if args.game and args.game not in known:
+        print(f"no such game {args.game!r}; these have replays to convert: {', '.join(known)}", file=sys.stderr)
+        return 2
+    if args.on or args.off:
+        held.switch(bool(args.on), args.game, every=True)
+    rules = games.Rules()
+    waiting = held.report(rules, s.data_dir)
+    for g in known:
+        if args.game and g != args.game:
+            continue
+        r = rules.rule(g)
+        if r["watch"] and r["convert"]:
+            print(f"{g:<11} on   matches go to {held.where(g)}")
+        else:
+            n = waiting.get(g, {}).get("count", 0)
+            print(f"{g:<11} off" + (f"  {n} new replay(s) wait; `convert {g} --on` converts them" if n else ""))
     return 0
 
 
@@ -534,6 +559,11 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("adapter", help="a replay adapter's id from `games` (cs2-demos, lol-replays, ...)")
     rp.add_argument("folder", nargs="?", help="convert the replays in this folder instead of the game's own")
     rp.add_argument("-v", "--verbose", action="store_true")
+    cv = sub.add_parser("convert", help="whether new replays are converted by themselves, per game")
+    cv.add_argument("game", nargs="?", help="cs2, dota2, deadlock, warthunder, wot, wows or squad; without it, all of them")
+    onoff = cv.add_mutually_exclusive_group()
+    onoff.add_argument("--on", action="store_true", help="switch it on (the same switch as in the window and the app); replays that waited are converted too")
+    onoff.add_argument("--off", action="store_true", help="switch it off; matches made stay")
     cp = sub.add_parser("copies", help="keep copies of replays a game deletes by itself (World of Warships, Rainbow Six, ...)")
     cp.add_argument("game", nargs="?", help="wows, wot, warthunder or r6; without it, all of them")
     onoff = cp.add_mutually_exclusive_group()
@@ -592,6 +622,7 @@ def main(argv: list[str] | None = None) -> int:
         "stats": cmd_stats,
         "table": cmd_table,
         "replays": cmd_replays,
+        "convert": cmd_convert,
         "copies": cmd_copies,
         "dota-replay": cmd_dota_replay,
         "dota-map": cmd_dota_map,

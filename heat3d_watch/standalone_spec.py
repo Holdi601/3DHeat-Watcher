@@ -29,9 +29,21 @@ def _checks(found: dict, levels: Path) -> list[Check]:
     g = ghpc.check_line()
     return [
         Check("data", "Sessions folder", True, str(s.data_dir)),
-        Check("replays", "Saved replays converted", True, "on" if s.replays else "off (config --set replays=true)"),
+        Check("replays", *_converting(s)),
         Check(g["id"], g["label"], g["ok"], g["detail"]),
     ]
+
+
+def _converting(s) -> tuple[str, bool, str]:
+    from . import games
+
+    if not s.replays:
+        return "New replays are not converted", True, "off (config --set replays=true)"
+    rules = games.Rules()
+    on = [rules.rule(g)["convert"] for g in sorted({games.GAME_OF[a] for a in games.QUEUED})]
+    if all(on):
+        return "New replays are converted", True, "on"
+    return "Some new replays are converted" if any(on) else "New replays are not converted", True, "see Games and replays"
 
 
 def _games_page(app) -> None:

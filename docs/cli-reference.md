@@ -12,7 +12,7 @@ each command step by step; this page lists everything exactly as the program has
 
 ```text
 usage: heat3d_watch [-h] [--version]
-                    {run,games,setup,status,sessions,stats,table,replays,dota-replay,dota-map,ghpc,stop,open,update,config} ...
+                    {run,games,setup,status,sessions,stats,table,replays,convert,copies,dota-replay,dota-map,ghpc,stop,open,update,config} ...
 
 `python -m heat3d_watch <command>`
 
@@ -24,13 +24,14 @@ usage: heat3d_watch [-h] [--version]
     stats      totals per game; --game for one, --csv DIR to write the tables out
     table      rebuild a session's heat.parquet from its events.jsonl
     replays    convert the replays already on disk for one adapter (or a folder of them)
+    convert    whether new replays are converted by themselves, per game (--on, --off)
     dota-replay  download a public Dota 2 match's replay by its id (--convert to convert it now)
     dota-map   the Dota 2 map as a level (.glb), made by the 3DHeat-Ext-Dota converter when installed
     update     update the tools to the newest release (--check to only ask)
     config     show the settings, or change them (--set key=value ...)
 
 positional arguments:
-  {run,games,setup,status,sessions,stats,table,replays,dota-replay,dota-map,ghpc,stop,open,update,config}
+  {run,games,setup,status,sessions,stats,table,replays,convert,copies,dota-replay,dota-map,ghpc,stop,open,update,config}
     run                 watch in the background
     games               what each game gives and from where
     setup               switch a game's own output on
@@ -39,6 +40,9 @@ positional arguments:
     stats               totals per game
     table               rebuild a session's heat.parquet
     replays             convert the replays already on disk
+    convert             whether new replays are converted by themselves, per game
+    copies              keep copies of replays a game deletes by itself (World of
+                        Warships, Rainbow Six, ...)
     dota-replay         download a public Dota 2 match's replay
     dota-map            the Dota 2 map as a level (.glb), by 3DHeat-Ext-Dota
     ghpc                the recorder mod for Gunner, HEAT, PC!: status, install,
@@ -142,6 +146,38 @@ positional arguments:
 options:
   -h, --help     show this help message and exit
   -v, --verbose
+```
+
+## `convert`
+
+```text
+usage: heat3d_watch convert [-h] [--on | --off] [game]
+
+positional arguments:
+  game        cs2, dota2, deadlock, warthunder, wot, wows or squad; without it, all of
+              them
+
+options:
+  -h, --help  show this help message and exit
+  --on        switch it on (the same switch as in the window and the app); replays
+              that waited are converted too
+  --off       switch it off; matches made stay
+```
+
+## `copies`
+
+```text
+usage: heat3d_watch copies [-h] [--on | --off] [--have FOLDER] [--now] [game]
+
+positional arguments:
+  game           wows, wot, warthunder or r6; without it, all of them
+
+options:
+  -h, --help     show this help message and exit
+  --on           switch it on (the same switch as in the window and the app)
+  --off          switch it off; copies made stay
+  --have FOLDER  a folder with copies you made yourself: they are not copied again
+  --now          look once now, for the games that are on
 ```
 
 ## `dota-replay`

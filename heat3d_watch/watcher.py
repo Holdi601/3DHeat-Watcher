@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import copies, games
+from . import copies, games, held
 from .adapters import Adapter, Context, load
 from .config import Settings
 
@@ -111,6 +111,7 @@ class Watcher:
         self.companion = games.Companion()
         self.tail = games.Tail(self.adapters)
         self.copies = copies.Copies(settings.data_dir)
+        self.held = held.Held(self.adapters.values())
         #: The games whose replays the app's queue converts, as of the last look.
         self.queued: set[str] = set()
         self.told: tuple | None = None
@@ -181,6 +182,8 @@ class Watcher:
             wanted = self.settings.replays and self.rules.queue_wanted(self.queued) and not games.app_is_open()
             self.companion.step(wanted)
             self.copies.step(self.rules, set(procs), wait=once)
+            if self.settings.replays:
+                self.held.step(Context(self.settings, self.settings.data_dir), self.rules, self.queued, set(self.active), now=once)
             self.tail.step(Context(self.settings, self.settings.data_dir), self.rules)
         except Exception:  # noqa: BLE001 - the games are watched whatever the library says
             log.exception("library: a look failed")

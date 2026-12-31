@@ -138,6 +138,7 @@ says `No module named ...`, see [Before you start](https://holdi601.github.io/3D
 | `stats` | `--game NAME`; `--csv DIR` write sessions, events and stats as CSV | totals per game |
 | `table <session folder>` | | rebuild a session's `heat.parquet` from its `events.jsonl` |
 | `replays <adapter id> [folder]` | `-v` | convert the replays already on disk |
+| `convert [game]` | `--on`, `--off` | whether new replays are converted by themselves |
 | `dota-replay <match id> ...` | `-o DIR` where to save; `--convert`; `-v` | download a public Dota 2 match's replay |
 | `dota-map [map] -o FILE` | `--game DIR`; `--source2viewer EXE`; `--detail UNITS` | the Dota 2 map as a 3D level, by the separate 3DHeat-Ext-Dota tool |
 | `update` | `--check` only ask | update to the newest release |

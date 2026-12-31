@@ -291,6 +291,30 @@ class ReplayAdapter(Adapter):
             self._save(ctx)
         done.write_text("tried again\n", encoding="utf-8")
 
+    def unseen(self, ctx: Context) -> list[float] | None:
+        """
+        While the watch does not run (converting is switched off): the dates of the finished replays that came
+        since it last looked. The very first look notes what is there, as `start` does. None: cannot be told now.
+        """
+        path = self._state_path(ctx)
+        files = []
+        for f in self._files(ctx):
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            files.append((str(f), [st.st_size, st.st_mtime]))
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(dict(files)), encoding="utf-8")
+            return []
+        try:
+            seen = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        done = time.time() - SETTLE_SECONDS
+        return [st[1] for f, st in files if seen.get(f) != st and st[1] < done]
+
     def poll(self, ctx: Context) -> None:
         now = time.time()
         # Converting was switched on then: what the game wrote before is not new.

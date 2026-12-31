@@ -59,6 +59,7 @@ def test_every_adapter_has_a_game_or_is_none():
 
 def test_a_game_switched_off_is_not_watched_and_the_others_are(folder, monkeypatch):
     w = watcher(monkeypatch)
+    library.change({"replays": {"default": {"convert": True}}})
     procs = {"cs2.exe": (1, None), "dcs.exe": (2, None)}
     assert {"cs2-gsi", "dcs", "tacview-realtime", "cs2-demos"} <= set(w.wanted(procs))
     library.change({"replays": {"games": {"cs2": {"watch": False}}}})
@@ -72,7 +73,11 @@ def test_a_game_switched_off_is_not_watched_and_the_others_are(folder, monkeypat
 
 def test_who_converts(folder, monkeypatch):
     w = watcher(monkeypatch)
-    # Nobody answered yet: as the watcher always did.
+    # Off is off, also while nobody answered the library question; League's own reader converts nothing and runs.
+    now = set(w.wanted({}))
+    assert not set(games.QUEUED) & now and "lol-replays" in now
+    # On without the answer: the app's queue does not run yet, so the watcher converts everything itself.
+    library.change({"replays": {"default": {"convert": True}}})
     say(folder)
     w.queued = games.queue_reads()
     assert w.queued == {"cs2", "warthunder"}

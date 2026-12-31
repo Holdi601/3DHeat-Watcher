@@ -1010,3 +1010,22 @@ def test_matches_go_where_the_library_lists_them(tmp_path, monkeypatch):
             if i.key == "out" and i.kind == "folder":
                 got = Path(i.default(app_paths.levels_dir()) if callable(i.default) else i.default)
                 assert got.parent == root and (not games or got.name in games), (task.id, got)
+
+
+def test_a_test_cannot_change_the_user_s_own_folders(tmp_path):
+    """Whatever a test forgets to redirect: the real 3DHeat folder and settings are out of reach, and trying fails the run."""
+    home = Path(os.path.expanduser("~"))
+    local, roaming = (home / "AppData" / "Local", home / "AppData" / "Roaming") if sys.platform == "win32" else (home / ".local" / "share", home / ".config")
+    name = "3DHeat" if sys.platform == "win32" else "3dheat"
+    assert app_hidden.own_folder(local / name / "library" / "settings.json") and app_hidden.own_folder(roaming / "3dheat" / "x")
+    assert not app_hidden.own_folder(local / "Temp" / "3DHeat" / "x") and not app_hidden.own_folder(ROOT / "x")
+    before = list(app_hidden._wrote)
+    mine = tmp_path / "mine.txt"
+    mine.write_text("x")
+    for change in (lambda: (local / name / "never-made-by-a-test.txt").write_text("x"), lambda: (local / name / "never-made-by-a-test").mkdir(),
+                   lambda: os.replace(mine, local / name / "never-made-by-a-test.txt")):
+        with pytest.raises(AssertionError, match="user's own folder"):
+            change()
+    assert len(app_hidden._wrote) == len(before) + 3
+    app_hidden._wrote[:] = before  # these three were meant
+    assert mine.is_file()

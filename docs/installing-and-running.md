@@ -99,7 +99,9 @@ counted in the statistics before it exits. Use it to check that a game is detect
 
 The first time a replay adapter sees one of its folders, it only notes the replays already in it: a
 player with years of demos would otherwise find the watcher busy converting for a day. From then on
-every new replay is converted once the game has finished writing it. The old ones are converted on
+every new replay is converted once the game has finished writing it, if converting is
+[switched on](commands.md#convert). While it is off, new replays wait; the page **Games and replays**
+says how many, and switching it on converts them too. The old ones are converted on
 request with [`replays`](commands.md#replays):
 
 ```bash

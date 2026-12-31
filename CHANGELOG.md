@@ -9,6 +9,10 @@
   nothing has to be set up twice.
 - **What failed before is put right.** At the next start the Watcher finishes the Counter-Strike 2 and War Thunder
   matches from the files it already has, and tries the replays of the other three games once more, if they still exist.
+- **Off means off, and it is easy to switch on.** With *Convert new replays right away* off, no replay is converted any
+  more. When new replays wait, **Games and replays** says so in one line, with a button for one game and one for every
+  game. What waited is converted too. You do not have to choose a library folder first: until you do, the matches go to
+  the Watcher's own folder, and the page says where that is.
 - **Coming from 1.6.0 or older:** download this version once by hand and replace the folder; your recordings and
   settings stay. From then on updates install themselves, and if one goes wrong, the old version comes back by itself.
   Everything of 1.6.1 (below in the changelog) is in this version too.
@@ -17,6 +21,9 @@
 
 - A converted match is read as loose files or as one `.3dheat` file, and its own table is never mixed up with the extra
   tables beside it.
+- Up to 1.6.1 the Watcher converted new replays even with the switch off, as long as the library question was not
+  answered. If you never touched the switch, it is off: press **Switch on for every game** once.
+- New command `convert`: shows per game whether new replays are converted, `convert --on`, `convert cs2 --off`.
 - An older 3DHeat app that cannot convert without its window is no longer started for new replays.
 
 ## 1.6.1
